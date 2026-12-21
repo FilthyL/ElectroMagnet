@@ -269,7 +269,7 @@ button { cursor: pointer; -webkit-user-select: none; user-select: none; }
   -webkit-backdrop-filter: blur(20px);
   animation: rise 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.login-logo { filter: drop-shadow(0 10px 20px rgba(255, 143, 107, 0.35)); }
+.login-logo { border-radius: 18px; filter: drop-shadow(0 10px 24px color-mix(in srgb, var(--apricot) 40%, transparent)); }
 .login-title {
   font-family: var(--font-round);
   font-size: 30px;
@@ -820,3 +820,184 @@ button { cursor: pointer; -webkit-user-select: none; user-select: none; }
     transition-duration: 0.001ms !important;
   }
 }
+
+/* =====================================================================
+   Looks. Each one changes colours, shapes, type and icon style.
+   ===================================================================== */
+
+.theme-picker { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.theme-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 6px 12px;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--stroke);
+  background: var(--card);
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+.theme-option img { border-radius: 10px; }
+.theme-option.is-active { border-color: var(--apricot); color: var(--text); }
+
+/* ---------- 1. Aurora Glass: frosted glass over neon aurora ---------- */
+html[data-theme="glass"] {
+  --bg: #08070f;
+  --bg-raised: rgba(20, 16, 34, 0.9);
+  --card: rgba(255, 255, 255, 0.06);
+  --card-2: rgba(255, 255, 255, 0.09);
+  --card-3: rgba(255, 255, 255, 0.13);
+  --stroke: rgba(255, 255, 255, 0.11);
+  --stroke-strong: rgba(255, 255, 255, 0.2);
+  --text: #ffffff;
+  --text-2: rgba(255, 255, 255, 0.7);
+  --text-3: rgba(255, 255, 255, 0.45);
+  --apricot: #ff5db8;
+  --apricot-2: #b84dff;
+  --pistachio: #5cf2d6;
+  --heather: rgba(255, 255, 255, 0.55);
+  --rose: #ff5c7a;
+  --on-accent: #ffffff;
+  --grad-down: linear-gradient(90deg, #ff3cac, #9b4dca 50%, #2b86c5);
+  --grad-done: linear-gradient(90deg, #2b86c5, #5cf2d6);
+  --grad-paused: linear-gradient(90deg, rgba(255, 255, 255, 0.25), rgba(255, 255, 255, 0.5));
+  --grad-error: linear-gradient(90deg, #e0405f, #ff5c7a);
+  --radius: 26px;
+  --radius-sm: 16px;
+  --shadow: 0 20px 40px -24px rgba(0, 0, 0, 0.8);
+  color-scheme: dark;
+}
+html[data-theme="glass"] .glow {
+  background:
+    radial-gradient(42vmax 42vmax at 5% 0%, rgba(255, 60, 172, 0.5), transparent 62%),
+    radial-gradient(46vmax 46vmax at 100% 38%, rgba(120, 75, 160, 0.55), transparent 62%),
+    radial-gradient(52vmax 52vmax at 25% 105%, rgba(43, 134, 197, 0.5), transparent 62%);
+}
+html[data-theme="glass"] :is(.card, .speed, .stat, .file, .chip, .login-card, .icon-btn) {
+  backdrop-filter: blur(26px) saturate(160%);
+  -webkit-backdrop-filter: blur(26px) saturate(160%);
+}
+html[data-theme="glass"] .sheet { backdrop-filter: blur(30px) saturate(160%); -webkit-backdrop-filter: blur(30px) saturate(160%); }
+html[data-theme="glass"] .topbar { background: transparent; }
+html[data-theme="glass"] .chip.is-active { background: #fff; color: #120b1e; }
+html[data-theme="glass"] .speed-down .speed-icon { background: linear-gradient(135deg, #ff3cac, #784ba0); color: #fff; }
+html[data-theme="glass"] .speed-up .speed-icon { background: linear-gradient(135deg, #2b86c5, #5cf2d6); color: #fff; }
+html[data-theme="glass"] .speed-icon .ic { width: 18px; height: 18px; }
+html[data-theme="glass"] .card-toggle { background: rgba(255, 255, 255, 0.14); border-color: transparent; }
+html[data-theme="glass"] .fab { border-radius: 50%; }
+html[data-theme="glass"] .bar { height: 6px; }
+html[data-theme="glass"] .s-downloading .bar-fill { box-shadow: 0 0 14px rgba(255, 60, 172, 0.7); }
+html[data-theme="glass"] .ring-fill { stroke: url(#ring-grad); }
+
+/* ---------- 2. Carbon Signal: matte, industrial, one hot orange ---------- */
+html[data-theme="carbon"] {
+  --bg: #0d0d0d;
+  --bg-raised: #131313;
+  --card: #161616;
+  --card-2: #1e1e1e;
+  --card-3: #2a2a2a;
+  --stroke: #242424;
+  --stroke-strong: #333333;
+  --text: #ededed;
+  --text-2: #9e9e9e;
+  --text-3: #686868;
+  --apricot: #ff5f1f;
+  --apricot-2: #ff5f1f;
+  --pistachio: #ededed;
+  --heather: #6a6a6a;
+  --rose: #ff3b3b;
+  --on-accent: #0d0d0d;
+  --grad-down: repeating-linear-gradient(90deg, #ff5f1f 0 6px, transparent 6px 8px);
+  --grad-done: repeating-linear-gradient(90deg, #ededed 0 6px, transparent 6px 8px);
+  --grad-paused: repeating-linear-gradient(90deg, #5a5a5a 0 6px, transparent 6px 8px);
+  --grad-error: repeating-linear-gradient(90deg, #ff3b3b 0 6px, transparent 6px 8px);
+  --radius: 8px;
+  --radius-sm: 6px;
+  --shadow: none;
+  --shadow-lift: none;
+  --font-round: var(--font-mono);
+  color-scheme: dark;
+}
+html[data-theme="carbon"] .glow { display: none; }
+html[data-theme="carbon"] :is(.btn, .icon-btn, .chip, .field, .card, .speed, .stat, .file, .pill, .card-toggle, .login-card, .speed-icon, .chip-count, .file-pick, .pair-box, .toast, .detail-error, .theme-option) { border-radius: 6px; }
+html[data-theme="carbon"] .sheet { border-radius: 12px 12px 0 0; }
+html[data-theme="carbon"] .fab { border-radius: 8px; box-shadow: none; background: var(--apricot); width: 58px; height: 58px; }
+html[data-theme="carbon"] .btn-primary { background: var(--apricot); box-shadow: none; }
+html[data-theme="carbon"] .brand-name { font-size: 15px; text-transform: uppercase; letter-spacing: 0.16em; }
+html[data-theme="carbon"] .login-title { font-size: 22px; text-transform: uppercase; letter-spacing: 0.14em; }
+html[data-theme="carbon"] :is(.card-meta, .card-sub, .chip-count, .stat dd, .file-meta, .speed-value) { font-family: var(--font-mono); }
+html[data-theme="carbon"] :is(.speed-label, .stat dt, .label, .section-title, .chip) { font-family: var(--font-mono); text-transform: uppercase; letter-spacing: 0.08em; font-size: 11px; }
+html[data-theme="carbon"] .pill { font-family: var(--font-mono); text-transform: uppercase; font-size: 10.5px; letter-spacing: 0.08em; padding: 3px 7px; }
+html[data-theme="carbon"] .pill::before { border-radius: 1px; }
+html[data-theme="carbon"] .chip.is-active { background: var(--apricot); color: #0d0d0d; }
+html[data-theme="carbon"] .chip.is-active .chip-count { background: rgba(0, 0, 0, 0.18); color: #0d0d0d; }
+html[data-theme="carbon"] .speed-icon { background: transparent !important; border: 1px solid var(--stroke-strong); }
+html[data-theme="carbon"] .speed-up .speed-icon { color: var(--text); }
+html[data-theme="carbon"] .ic { stroke-width: 2.4; stroke-linecap: square; stroke-linejoin: miter; }
+html[data-theme="carbon"] .bar { height: 12px; border-radius: 2px; background: repeating-linear-gradient(90deg, #222 0 6px, transparent 6px 8px); }
+html[data-theme="carbon"] .bar-fill { border-radius: 0; }
+html[data-theme="carbon"] .bar-fill::after { display: none; }
+html[data-theme="carbon"] .ring-fill { stroke-linecap: butt; }
+html[data-theme="carbon"] .ring-track, html[data-theme="carbon"] .ring-fill { stroke-width: 5; }
+html[data-theme="carbon"] .card { border-left: 3px solid var(--stroke-strong); }
+html[data-theme="carbon"] .card.s-downloading { border-left-color: var(--apricot); }
+html[data-theme="carbon"] .card.s-seeding { border-left-color: var(--text); }
+html[data-theme="carbon"] .card.s-error { border-left-color: var(--rose); }
+html[data-theme="carbon"] .card-meta .up { color: var(--text); }
+
+/* ---------- 3. Cloud Iris: bright, airy, soft shadows ---------- */
+html[data-theme="cloud"] {
+  --bg: #f4f4f8;
+  --bg-raised: #ffffff;
+  --card: #ffffff;
+  --card-2: #f4f4f8;
+  --card-3: #e8e8f0;
+  --stroke: rgba(30, 30, 80, 0.06);
+  --stroke-strong: rgba(30, 30, 80, 0.12);
+  --text: #15152b;
+  --text-2: #5d5d7a;
+  --text-3: #9a9ab2;
+  --apricot: #6e56f8;
+  --apricot-2: #5b3fe0;
+  --pistachio: #0fb5a5;
+  --heather: #a3a3bd;
+  --rose: #f0506e;
+  --on-accent: #ffffff;
+  --grad-down: linear-gradient(90deg, #8b74ff, #6e56f8);
+  --grad-done: linear-gradient(90deg, #0fb5a5, #3fd6c4);
+  --grad-paused: linear-gradient(90deg, #c4c4d6, #d8d8e6);
+  --grad-error: linear-gradient(90deg, #f0506e, #ff7a90);
+  --radius: 24px;
+  --radius-sm: 18px;
+  --shadow: 0 1px 2px rgba(30, 30, 80, 0.04), 0 10px 28px -8px rgba(30, 30, 80, 0.12);
+  --shadow-lift: 0 24px 60px -20px rgba(30, 30, 80, 0.3);
+  color-scheme: light;
+}
+html[data-theme="cloud"] .glow { background: radial-gradient(70vmax 40vmax at 50% -12%, rgba(110, 86, 248, 0.14), transparent 70%); }
+html[data-theme="cloud"] :is(.card, .speed, .stat, .file, .chip, .theme-option) { border-color: transparent; box-shadow: var(--shadow); }
+html[data-theme="cloud"] .chip.is-active { background: var(--apricot); color: #fff; }
+html[data-theme="cloud"] .chip.is-active .chip-count { background: rgba(255, 255, 255, 0.22); color: #fff; }
+html[data-theme="cloud"] .speed-icon { background: none !important; width: 44px; height: 44px; }
+html[data-theme="cloud"] .speed-icon .ic { width: 44px; height: 44px; stroke-width: 1.8; }
+html[data-theme="cloud"] .icon-btn { border-color: transparent; background: #fff; box-shadow: var(--shadow); }
+html[data-theme="cloud"] .card-toggle { width: 44px; height: 44px; border: none; background: none; color: var(--apricot); }
+html[data-theme="cloud"] .card-toggle .ic { width: 44px; height: 44px; stroke-width: 1.8; }
+html[data-theme="cloud"] .s-seeding .card-toggle, html[data-theme="cloud"] .s-paused .card-toggle { color: var(--text-2); }
+html[data-theme="cloud"] .file-actions .icon-btn { background: none; box-shadow: none; color: var(--apricot); }
+html[data-theme="cloud"] .file-actions .icon-btn .ic { width: 32px; height: 32px; stroke-width: 1.8; }
+html[data-theme="cloud"] .fab { border-radius: 50%; box-shadow: 0 16px 30px -10px rgba(91, 63, 224, 0.55); }
+html[data-theme="cloud"] .btn-secondary { background: var(--card-2); border-color: transparent; }
+html[data-theme="cloud"] .bar { height: 10px; background: var(--card-3); }
+html[data-theme="cloud"] .bar-fill::after { display: none; }
+html[data-theme="cloud"] .sheet { border: none; box-shadow: 0 -20px 60px -20px rgba(30, 30, 80, 0.25); }
+html[data-theme="cloud"] .scrim { background: rgba(30, 30, 60, 0.25); }
+html[data-theme="cloud"] .topbar { background: color-mix(in srgb, var(--bg) 82%, transparent); }
+html[data-theme="carbon"] .card-meta { font-size: 12px; letter-spacing: -0.02em; }
+html[data-theme="cloud"] .fab .ic { width: 62px; height: 62px; stroke-width: 1.6; }
+html[data-theme="cloud"] .fab { background: var(--grad-down); }
+html[data-theme="cloud"] .icon-btn .ic { width: 30px; height: 30px; }
+html[data-theme="cloud"] .btn .ic { width: 26px; height: 26px; }
+html[data-theme="carbon"] .card-meta span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html[data-theme="carbon"] .card-meta span:first-child { flex-shrink: 0; }

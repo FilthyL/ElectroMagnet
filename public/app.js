@@ -7,30 +7,78 @@
   const $ = sel => document.querySelector(sel)
   const POLL_MS = 1500
 
-  // ---------- icons (static, trusted) ----------
-  const ICONS = {
-    settings: 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6',
-    down: 'M12 5v14M19 12l-7 7-7-7',
-    up: 'M12 19V5M5 12l7-7 7 7',
-    plus: 'M12 5v14M5 12h14',
-    pause: 'M9 5v14M15 5v14',
-    play: 'M8 5.5v13l10.5-6.5z',
-    file: 'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5',
-    close: 'M18 6 6 18M6 6l12 12',
-    save: 'M12 3v12M7 10l5 5 5-5M5 21h14',
-    retry: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5'
+  // ---------- look (theme) ----------
+  // Each look has its own colours, shapes, icon style and app icon.
+  const THEMES = {
+    glass: { name: 'Aurora Glass', bg: '#08070f', icons: 'solid' },
+    carbon: { name: 'Carbon Signal', bg: '#0d0d0d', icons: 'line' },
+    cloud: { name: 'Cloud Iris', bg: '#f4f4f8', icons: 'duo' }
   }
+  const DEFAULT_THEME = 'glass'
+  let THEME = DEFAULT_THEME
+  try {
+    const saved = localStorage.getItem('al-theme')
+    if (Object.hasOwn(THEMES, saved)) THEME = saved
+  } catch {}
+  document.documentElement.dataset.theme = THEME
+  document.querySelectorAll('meta[name="theme-color"]').forEach(m => m.setAttribute('content', THEMES[THEME].bg))
+  document.querySelectorAll('img[data-logo]').forEach(img => { img.src = `/icons/icon-${THEME}.svg` })
+
+  // ---------- icons (static, trusted) ----------
+  // Parts: s = stroked line, f = solid fill, t = soft tint (duotone background)
+  const CIRCLE = 'M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20z'
+  const ICON_SETS = {
+    line: {
+      settings: [['s', 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6']],
+      down: [['s', 'M12 4v16M5 13l7 7 7-7']],
+      up: [['s', 'M12 20V4M5 11l7-7 7 7']],
+      plus: [['s', 'M12 4v16M4 12h16']],
+      pause: [['s', 'M8 5v14M16 5v14']],
+      play: [['s', 'M7 4v16l13-8z']],
+      file: [['s', 'M14 3H5v18h14V8zM14 3v5h5']],
+      close: [['s', 'M19 5 5 19M5 5l14 14']],
+      save: [['s', 'M12 3v12M6 10l6 6 6-6M4 21h16']],
+      retry: [['s', 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5']]
+    },
+    solid: {
+      settings: [['f', 'M3 5.5h18v2.6H3zM3 15.9h18v2.6H3z'], ['f', 'M9 3.5a3.3 3.3 0 1 1 0 6.6 3.3 3.3 0 0 1 0-6.6zM15 13.9a3.3 3.3 0 1 1 0 6.6 3.3 3.3 0 0 1 0-6.6z']],
+      down: [['f', 'M10.4 3.5h3.2v10.4l3.7-3.7 2.3 2.3L12 20.1l-7.6-7.6 2.3-2.3 3.7 3.7z']],
+      up: [['f', 'M10.4 20.5h3.2V10.1l3.7 3.7 2.3-2.3L12 3.9l-7.6 7.6 2.3 2.3 3.7-3.7z']],
+      plus: [['f', 'M10.4 3.5h3.2v6.9h6.9v3.2h-6.9v6.9h-3.2v-6.9H3.5v-3.2h6.9z']],
+      pause: [['f', 'M5.5 4h5v16h-5zM13.5 4h5v16h-5z']],
+      play: [['f', 'M7 3.8v16.4a1 1 0 0 0 1.5.86l13-8.2a1 1 0 0 0 0-1.72l-13-8.2A1 1 0 0 0 7 3.8z']],
+      file: [['f', 'M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z'], ['t', 'M14 2v6h6']],
+      close: [['f', 'M6.3 4 12 9.7 17.7 4 20 6.3 14.3 12l5.7 5.7-2.3 2.3-5.7-5.7L6.3 20 4 17.7 9.7 12 4 6.3z']],
+      save: [['f', 'M10.4 2.5h3.2v8.4l3.2-3.2 2.3 2.3-7.1 7.1-7.1-7.1 2.3-2.3 3.2 3.2zM4 18.5h16v3H4z']],
+      retry: [['s', 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5']]
+    },
+    duo: {
+      settings: [['t', CIRCLE], ['s', 'M7.5 9.5h9M7.5 14.5h9'], ['f', 'M10 7.6a1.9 1.9 0 1 1 0 3.8 1.9 1.9 0 0 1 0-3.8zM14 12.6a1.9 1.9 0 1 1 0 3.8 1.9 1.9 0 0 1 0-3.8z']],
+      down: [['t', CIRCLE], ['s', 'M12 7v9.5M8 12.5l4 4 4-4']],
+      up: [['t', CIRCLE], ['s', 'M12 17V7.5M8 11.5l4-4 4 4']],
+      plus: [['t', CIRCLE], ['s', 'M12 7.5v9M7.5 12h9']],
+      pause: [['t', CIRCLE], ['s', 'M10 8.5v7M14 8.5v7']],
+      play: [['t', CIRCLE], ['f', 'M10 8.3v7.4a.6.6 0 0 0 .9.5l5.8-3.7a.6.6 0 0 0 0-1l-5.8-3.7a.6.6 0 0 0-.9.5z']],
+      file: [['t', 'M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z'], ['s', 'M14 2v6h6M8.5 13h7M8.5 17h5']],
+      close: [['t', CIRCLE], ['s', 'M15 9l-6 6M9 9l6 6']],
+      save: [['t', CIRCLE], ['s', 'M12 6.5v8M8.5 11.5l3.5 3.5 3.5-3.5M8 17.5h8']],
+      retry: [['t', CIRCLE], ['s', 'M7.5 12a4.5 4.5 0 1 0 1.5-3.4L7.5 10M7.5 7v3h3']]
+    }
+  }
+  const ICONS = ICON_SETS[THEMES[THEME].icons]
   const SVG_NS = 'http://www.w3.org/2000/svg'
   function icon (name) {
     const svg = document.createElementNS(SVG_NS, 'svg')
     svg.setAttribute('viewBox', '0 0 24 24')
     svg.setAttribute('aria-hidden', 'true')
     svg.setAttribute('class', 'ic')
-    const p = document.createElementNS(SVG_NS, 'path')
-    p.setAttribute('d', ICONS[name])
-    if (name === 'play') p.setAttribute('fill', 'currentColor')
-    if (name === 'pause') p.setAttribute('stroke-width', '3')
-    svg.appendChild(p)
+    for (const [kind, d] of ICONS[name]) {
+      const p = document.createElementNS(SVG_NS, 'path')
+      p.setAttribute('d', d)
+      if (kind === 'f') { p.setAttribute('fill', 'currentColor'); p.setAttribute('stroke', 'none') }
+      if (kind === 't') { p.setAttribute('fill', 'currentColor'); p.setAttribute('fill-opacity', '0.16'); p.setAttribute('stroke', 'none') }
+      svg.appendChild(p)
+    }
     return svg
   }
   document.querySelectorAll('[data-icon]').forEach(el => el.appendChild(icon(el.dataset.icon)))
@@ -599,6 +647,22 @@
     $('#viewer').hidden = true
   }
   $('#viewer-close').addEventListener('click', closeViewer)
+
+  // ---------- look picker ----------
+  const picker = $('#theme-picker')
+  for (const [key, t] of Object.entries(THEMES)) {
+    const btn = h('button', {
+      class: `theme-option${key === THEME ? ' is-active' : ''}`,
+      type: 'button',
+      role: 'radio',
+      'aria-checked': String(key === THEME)
+    }, h('img', { src: `/icons/icon-${key}.svg`, alt: '', width: '40', height: '40' }), h('span', { text: t.name }))
+    btn.addEventListener('click', () => {
+      try { localStorage.setItem('al-theme', key) } catch {}
+      location.reload()
+    })
+    picker.append(btn)
+  }
 
   // ---------- settings ----------
   let pairTimer = null

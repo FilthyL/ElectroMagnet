@@ -25,7 +25,7 @@
   <!-- Sign in -->
   <main id="login" class="login" hidden>
     <div class="login-card">
-      <img class="login-logo" src="/icons/icon.svg" alt="" width="72" height="72">
+      <img class="login-logo" data-logo src="/icons/icon.svg" alt="" width="72" height="72">
       <h1 class="login-title">appleechers</h1>
       <p class="login-sub">Enter the access key shown in the terminal on your computer, or a pairing code from another signed-in device.</p>
       <form id="login-form" class="login-form" autocomplete="off">
@@ -42,7 +42,7 @@
   <div id="app" class="app" hidden>
     <header class="topbar">
       <div class="brand">
-        <img src="/icons/icon.svg" alt="" width="30" height="30">
+        <img data-logo src="/icons/icon.svg" alt="" width="30" height="30">
         <span class="brand-name">appleechers</span>
       </div>
       <button id="open-settings" class="icon-btn" type="button" aria-label="Settings" data-icon="settings"></button>
@@ -115,6 +115,13 @@
     <div class="detail-head">
       <div class="ring" id="detail-ring">
         <svg viewBox="0 0 80 80" aria-hidden="true">
+          <defs>
+            <linearGradient id="ring-grad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#ff3cac"/>
+              <stop offset="0.5" stop-color="#9b4dca"/>
+              <stop offset="1" stop-color="#2b86c5"/>
+            </linearGradient>
+          </defs>
           <circle class="ring-track" cx="40" cy="40" r="34"/>
           <circle class="ring-fill" id="detail-ring-fill" cx="40" cy="40" r="34"/>
         </svg>
@@ -150,6 +157,9 @@
   <section id="sheet-settings" class="sheet sheet-tall" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
     <div class="sheet-handle" aria-hidden="true"></div>
     <h2 id="settings-title" class="sheet-title">Settings</h2>
+
+    <h3 class="section-title">Look</h3>
+    <div id="theme-picker" class="theme-picker" role="radiogroup" aria-label="Look"></div>
 
     <h3 class="section-title">Speed limits</h3>
     <form id="limits-form" class="limits">
