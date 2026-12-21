@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>appleechers</title>
+  <meta name="description" content="A calm torrent client for your iPhone.">
+  <meta name="theme-color" content="#120e17" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#fbf6f0" media="(prefers-color-scheme: light)">
+  <meta name="color-scheme" content="dark light">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="appleechers">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="glow" aria-hidden="true"></div>
+
+  <!-- Sign in -->
+  <main id="login" class="login" hidden>
+    <div class="login-card">
+      <img class="login-logo" src="/icons/icon.svg" alt="" width="72" height="72">
+      <h1 class="login-title">appleechers</h1>
+      <p class="login-sub">Enter the access key shown in the terminal on your computer, or a pairing code from another signed-in device.</p>
+      <form id="login-form" class="login-form" autocomplete="off">
+        <label class="sr-only" for="login-secret">Access key or pairing code</label>
+        <input id="login-secret" class="field" type="password" inputmode="text" autocapitalize="off"
+               autocorrect="off" spellcheck="false" placeholder="Access key or code" required maxlength="200">
+        <button class="btn btn-primary btn-block" type="submit">Sign in</button>
+        <p id="login-error" class="form-error" role="alert"></p>
+      </form>
+    </div>
+  </main>
+
+  <!-- Main app -->
+  <div id="app" class="app" hidden>
+    <header class="topbar">
+      <div class="brand">
+        <img src="/icons/icon.svg" alt="" width="30" height="30">
+        <span class="brand-name">appleechers</span>
+      </div>
+      <button id="open-settings" class="icon-btn" type="button" aria-label="Settings" data-icon="settings"></button>
+    </header>
+
+    <section class="speeds" aria-label="Total speed">
+      <div class="speed speed-down">
+        <span class="speed-icon" data-icon="down" aria-hidden="true"></span>
+        <div>
+          <div class="speed-value" id="speed-down">0 B/s</div>
+          <div class="speed-label">Downloading</div>
+        </div>
+      </div>
+      <div class="speed speed-up">
+        <span class="speed-icon" data-icon="up" aria-hidden="true"></span>
+        <div>
+          <div class="speed-value" id="speed-up">0 B/s</div>
+          <div class="speed-label">Sharing</div>
+        </div>
+      </div>
+    </section>
+
+    <nav class="filters" role="tablist" aria-label="Filter torrents">
+      <button class="chip is-active" role="tab" aria-selected="true" data-filter="all">All <span class="chip-count" data-count="all">0</span></button>
+      <button class="chip" role="tab" aria-selected="false" data-filter="active">Active <span class="chip-count" data-count="active">0</span></button>
+      <button class="chip" role="tab" aria-selected="false" data-filter="done">Done <span class="chip-count" data-count="done">0</span></button>
+      <button class="chip" role="tab" aria-selected="false" data-filter="paused">Paused <span class="chip-count" data-count="paused">0</span></button>
+    </nav>
+
+    <ul id="list" class="list" aria-live="polite"></ul>
+
+    <div id="empty" class="empty" hidden>
+      <svg class="empty-art" viewBox="0 0 120 120" aria-hidden="true">
+        <circle cx="60" cy="60" r="54" class="empty-ring"/>
+        <path class="empty-apple" d="M60 40c-6-4-20-5-25 8s1 33 12 38c4 2 8 0 13 0s9 2 13 0c11-5 17-25 12-38s-19-12-25-8z"/>
+        <path class="empty-leaf" d="M61 38c0-9 6-14 15-14 0 9-6 14-15 14z"/>
+        <path class="empty-arrow" d="M60 52v18m-7-7 7 7 7-7"/>
+      </svg>
+      <h2>Your orchard is empty</h2>
+      <p>Tap <strong>+</strong> to add a magnet link or a .torrent file.</p>
+    </div>
+
+    <button id="open-add" class="fab" type="button" aria-label="Add torrent" data-icon="plus"></button>
+  </div>
+
+  <!-- Sheets -->
+  <div id="scrim" class="scrim" hidden></div>
+
+  <section id="sheet-add" class="sheet" role="dialog" aria-modal="true" aria-labelledby="add-title" hidden>
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <h2 id="add-title" class="sheet-title">Add a torrent</h2>
+    <form id="add-form" class="stack" autocomplete="off">
+      <label class="label" for="add-magnet">Magnet link</label>
+      <textarea id="add-magnet" class="field field-area" rows="3" placeholder="magnet:?xt=urn:btih:…"
+                autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="8192"></textarea>
+      <button id="paste-magnet" class="btn btn-ghost btn-small" type="button" hidden>Paste from clipboard</button>
+      <div class="or"><span>or</span></div>
+      <label class="file-pick" for="add-file">
+        <span data-icon="file" aria-hidden="true"></span>
+        <span id="add-file-label">Choose a .torrent file</span>
+      </label>
+      <input id="add-file" class="sr-only" type="file" accept=".torrent,application/x-bittorrent">
+      <p id="add-error" class="form-error" role="alert"></p>
+      <button id="add-submit" class="btn btn-primary btn-block" type="submit">Add to orchard</button>
+    </form>
+  </section>
+
+  <section id="sheet-detail" class="sheet sheet-tall" role="dialog" aria-modal="true" aria-labelledby="detail-name" hidden>
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <div class="detail-head">
+      <div class="ring" id="detail-ring">
+        <svg viewBox="0 0 80 80" aria-hidden="true">
+          <circle class="ring-track" cx="40" cy="40" r="34"/>
+          <circle class="ring-fill" id="detail-ring-fill" cx="40" cy="40" r="34"/>
+        </svg>
+        <span class="ring-label" id="detail-percent">0%</span>
+      </div>
+      <div class="detail-title">
+        <h2 id="detail-name" class="sheet-title"></h2>
+        <span id="detail-status" class="pill"></span>
+      </div>
+    </div>
+    <p id="detail-error" class="detail-error" hidden></p>
+    <dl class="stats" id="detail-stats"></dl>
+    <div class="actions">
+      <button id="detail-toggle" class="btn btn-secondary" type="button"></button>
+      <button id="detail-copy" class="btn btn-ghost" type="button">Copy magnet</button>
+      <button id="detail-remove" class="btn btn-danger-ghost" type="button">Remove</button>
+    </div>
+    <h3 class="section-title">Files</h3>
+    <ul id="detail-files" class="files"></ul>
+  </section>
+
+  <section id="sheet-remove" class="sheet" role="dialog" aria-modal="true" aria-labelledby="remove-title" hidden>
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <h2 id="remove-title" class="sheet-title">Remove this torrent?</h2>
+    <p class="muted" id="remove-name"></p>
+    <div class="stack">
+      <button id="remove-keep" class="btn btn-secondary btn-block" type="button">Remove, keep downloaded files</button>
+      <button id="remove-delete" class="btn btn-danger btn-block" type="button">Remove and delete files</button>
+      <button class="btn btn-ghost btn-block" type="button" data-close>Cancel</button>
+    </div>
+  </section>
+
+  <section id="sheet-settings" class="sheet sheet-tall" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <h2 id="settings-title" class="sheet-title">Settings</h2>
+
+    <h3 class="section-title">Speed limits</h3>
+    <form id="limits-form" class="limits">
+      <label class="limit">
+        <span class="label">Download (KB/s)</span>
+        <input id="limit-down" class="field" type="number" inputmode="numeric" min="0" step="1" placeholder="No limit">
+      </label>
+      <label class="limit">
+        <span class="label">Upload (KB/s)</span>
+        <input id="limit-up" class="field" type="number" inputmode="numeric" min="0" step="1" placeholder="No limit">
+      </label>
+      <button class="btn btn-secondary btn-block" type="submit">Save limits</button>
+    </form>
+
+    <h3 class="section-title">Add to your Home Screen</h3>
+    <ol class="howto">
+      <li>In Safari, tap the <strong>Share</strong> button.</li>
+      <li>Choose <strong>Add to Home Screen</strong>.</li>
+      <li>Open the new icon, and sign in with a pairing code from below.</li>
+    </ol>
+
+    <h3 class="section-title">Pair another device</h3>
+    <p class="muted">Get a one-time code (valid for 10 minutes) to sign in on another device or in the Home Screen app.</p>
+    <div id="pair-box" class="pair-box" hidden>
+      <span id="pair-code" class="pair-code"></span>
+      <span id="pair-expiry" class="muted small"></span>
+    </div>
+    <button id="pair-new" class="btn btn-secondary btn-block" type="button">Get a pairing code</button>
+
+    <h3 class="section-title">Downloads folder</h3>
+    <p id="settings-dir" class="mono muted"></p>
+
+    <button id="sign-out" class="btn btn-danger-ghost btn-block" type="button">Sign out of this device</button>
+    <p class="footer-note">appleechers · only download things you have the right to share.</p>
+  </section>
+
+  <section id="viewer" class="viewer" role="dialog" aria-modal="true" aria-label="Preview" hidden>
+    <button id="viewer-close" class="icon-btn viewer-close" type="button" aria-label="Close preview" data-icon="close"></button>
+    <div id="viewer-body" class="viewer-body"></div>
+  </section>
+
+  <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
+</body>
+</html>
