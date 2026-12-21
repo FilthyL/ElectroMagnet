@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>appleechers</title>
   <meta name="description" content="A calm torrent client for your iPhone.">
-  <meta name="theme-color" content="#120e17" media="(prefers-color-scheme: dark)">
-  <meta name="theme-color" content="#fbf6f0" media="(prefers-color-scheme: light)">
-  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#eef5f3" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#061010" media="(prefers-color-scheme: dark)">
+  <meta name="color-scheme" content="light dark">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -25,7 +25,7 @@
   <!-- Sign in -->
   <main id="login" class="login" hidden>
     <div class="login-card">
-      <img class="login-logo" data-logo src="/icons/icon.svg" alt="" width="72" height="72">
+      <img class="login-logo" src="/icons/icon.svg" alt="" width="72" height="72">
       <h1 class="login-title">appleechers</h1>
       <p class="login-sub">Enter the access key shown in the terminal on your computer, or a pairing code from another signed-in device.</p>
       <form id="login-form" class="login-form" autocomplete="off">
@@ -41,51 +41,46 @@
   <!-- Main app -->
   <div id="app" class="app" hidden>
     <header class="topbar">
-      <div class="brand">
-        <img data-logo src="/icons/icon.svg" alt="" width="30" height="30">
-        <span class="brand-name">appleechers</span>
-      </div>
+      <img class="topbar-icon" src="/icons/icon.svg" alt="" width="34" height="34">
       <button id="open-settings" class="icon-btn" type="button" aria-label="Settings" data-icon="settings"></button>
     </header>
+
+    <h1 class="large-title">Torrents</h1>
 
     <section class="speeds" aria-label="Total speed">
       <div class="speed speed-down">
         <span class="speed-icon" data-icon="down" aria-hidden="true"></span>
         <div>
           <div class="speed-value" id="speed-down">0 B/s</div>
-          <div class="speed-label">Downloading</div>
+          <div class="speed-label">Download</div>
         </div>
       </div>
       <div class="speed speed-up">
         <span class="speed-icon" data-icon="up" aria-hidden="true"></span>
         <div>
           <div class="speed-value" id="speed-up">0 B/s</div>
-          <div class="speed-label">Sharing</div>
+          <div class="speed-label">Upload</div>
         </div>
       </div>
     </section>
 
-    <nav class="filters" role="tablist" aria-label="Filter torrents">
-      <button class="chip is-active" role="tab" aria-selected="true" data-filter="all">All <span class="chip-count" data-count="all">0</span></button>
-      <button class="chip" role="tab" aria-selected="false" data-filter="active">Active <span class="chip-count" data-count="active">0</span></button>
-      <button class="chip" role="tab" aria-selected="false" data-filter="done">Done <span class="chip-count" data-count="done">0</span></button>
-      <button class="chip" role="tab" aria-selected="false" data-filter="paused">Paused <span class="chip-count" data-count="paused">0</span></button>
-    </nav>
-
     <ul id="list" class="list" aria-live="polite"></ul>
 
     <div id="empty" class="empty" hidden>
-      <svg class="empty-art" viewBox="0 0 120 120" aria-hidden="true">
-        <circle cx="60" cy="60" r="54" class="empty-ring"/>
-        <path class="empty-apple" d="M60 40c-6-4-20-5-25 8s1 33 12 38c4 2 8 0 13 0s9 2 13 0c11-5 17-25 12-38s-19-12-25-8z"/>
-        <path class="empty-leaf" d="M61 38c0-9 6-14 15-14 0 9-6 14-15 14z"/>
-        <path class="empty-arrow" d="M60 52v18m-7-7 7 7 7-7"/>
-      </svg>
-      <h2>Your orchard is empty</h2>
+      <div class="empty-art" data-icon="down" aria-hidden="true"></div>
+      <h2>No torrents yet</h2>
       <p>Tap <strong>+</strong> to add a magnet link or a .torrent file.</p>
     </div>
 
-    <button id="open-add" class="fab" type="button" aria-label="Add torrent" data-icon="plus"></button>
+    <div class="dock">
+      <nav class="filters" role="tablist" aria-label="Filter torrents">
+        <button class="chip is-active" role="tab" aria-selected="true" data-filter="all">All <span class="chip-count" data-count="all">0</span></button>
+        <button class="chip" role="tab" aria-selected="false" data-filter="active">Active <span class="chip-count" data-count="active">0</span></button>
+        <button class="chip" role="tab" aria-selected="false" data-filter="done">Done <span class="chip-count" data-count="done">0</span></button>
+        <button class="chip" role="tab" aria-selected="false" data-filter="paused">Paused <span class="chip-count" data-count="paused">0</span></button>
+      </nav>
+      <button id="open-add" class="fab" type="button" aria-label="Add torrent" data-icon="plus"></button>
+    </div>
   </div>
 
   <!-- Sheets -->
@@ -106,7 +101,7 @@
       </label>
       <input id="add-file" class="sr-only" type="file" accept=".torrent,application/x-bittorrent">
       <p id="add-error" class="form-error" role="alert"></p>
-      <button id="add-submit" class="btn btn-primary btn-block" type="submit">Add to orchard</button>
+      <button id="add-submit" class="btn btn-primary btn-block" type="submit">Add torrent</button>
     </form>
   </section>
 
@@ -117,9 +112,8 @@
         <svg viewBox="0 0 80 80" aria-hidden="true">
           <defs>
             <linearGradient id="ring-grad" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0" stop-color="#ff3cac"/>
-              <stop offset="0.5" stop-color="#9b4dca"/>
-              <stop offset="1" stop-color="#2b86c5"/>
+              <stop offset="0" stop-color="#18c2a7"/>
+                            <stop offset="1" stop-color="#0fa3b8"/>
             </linearGradient>
           </defs>
           <circle class="ring-track" cx="40" cy="40" r="34"/>
@@ -157,9 +151,6 @@
   <section id="sheet-settings" class="sheet sheet-tall" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
     <div class="sheet-handle" aria-hidden="true"></div>
     <h2 id="settings-title" class="sheet-title">Settings</h2>
-
-    <h3 class="section-title">Look</h3>
-    <div id="theme-picker" class="theme-picker" role="radiogroup" aria-label="Look"></div>
 
     <h3 class="section-title">Speed limits</h3>
     <form id="limits-form" class="limits">

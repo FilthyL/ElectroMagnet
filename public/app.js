@@ -7,65 +7,21 @@
   const $ = sel => document.querySelector(sel)
   const POLL_MS = 1500
 
-  // ---------- look (theme) ----------
-  // Each look has its own colours, shapes, icon style and app icon.
-  const THEMES = {
-    glass: { name: 'Aurora Glass', bg: '#08070f', icons: 'solid' },
-    carbon: { name: 'Carbon Signal', bg: '#0d0d0d', icons: 'line' },
-    cloud: { name: 'Cloud Iris', bg: '#f4f4f8', icons: 'duo' }
-  }
-  const DEFAULT_THEME = 'glass'
-  let THEME = DEFAULT_THEME
-  try {
-    const saved = localStorage.getItem('al-theme')
-    if (Object.hasOwn(THEMES, saved)) THEME = saved
-  } catch {}
-  document.documentElement.dataset.theme = THEME
-  document.querySelectorAll('meta[name="theme-color"]').forEach(m => m.setAttribute('content', THEMES[THEME].bg))
-  document.querySelectorAll('img[data-logo]').forEach(img => { img.src = `/icons/icon-${THEME}.svg` })
-
   // ---------- icons (static, trusted) ----------
-  // Parts: s = stroked line, f = solid fill, t = soft tint (duotone background)
-  const CIRCLE = 'M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20z'
-  const ICON_SETS = {
-    line: {
-      settings: [['s', 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6']],
-      down: [['s', 'M12 4v16M5 13l7 7 7-7']],
-      up: [['s', 'M12 20V4M5 11l7-7 7 7']],
-      plus: [['s', 'M12 4v16M4 12h16']],
-      pause: [['s', 'M8 5v14M16 5v14']],
-      play: [['s', 'M7 4v16l13-8z']],
-      file: [['s', 'M14 3H5v18h14V8zM14 3v5h5']],
-      close: [['s', 'M19 5 5 19M5 5l14 14']],
-      save: [['s', 'M12 3v12M6 10l6 6 6-6M4 21h16']],
-      retry: [['s', 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5']]
-    },
-    solid: {
-      settings: [['f', 'M3 5.5h18v2.6H3zM3 15.9h18v2.6H3z'], ['f', 'M9 3.5a3.3 3.3 0 1 1 0 6.6 3.3 3.3 0 0 1 0-6.6zM15 13.9a3.3 3.3 0 1 1 0 6.6 3.3 3.3 0 0 1 0-6.6z']],
-      down: [['f', 'M10.4 3.5h3.2v10.4l3.7-3.7 2.3 2.3L12 20.1l-7.6-7.6 2.3-2.3 3.7 3.7z']],
-      up: [['f', 'M10.4 20.5h3.2V10.1l3.7 3.7 2.3-2.3L12 3.9l-7.6 7.6 2.3 2.3 3.7-3.7z']],
-      plus: [['f', 'M10.4 3.5h3.2v6.9h6.9v3.2h-6.9v6.9h-3.2v-6.9H3.5v-3.2h6.9z']],
-      pause: [['f', 'M5.5 4h5v16h-5zM13.5 4h5v16h-5z']],
-      play: [['f', 'M7 3.8v16.4a1 1 0 0 0 1.5.86l13-8.2a1 1 0 0 0 0-1.72l-13-8.2A1 1 0 0 0 7 3.8z']],
-      file: [['f', 'M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z'], ['t', 'M14 2v6h6']],
-      close: [['f', 'M6.3 4 12 9.7 17.7 4 20 6.3 14.3 12l5.7 5.7-2.3 2.3-5.7-5.7L6.3 20 4 17.7 9.7 12 4 6.3z']],
-      save: [['f', 'M10.4 2.5h3.2v8.4l3.2-3.2 2.3 2.3-7.1 7.1-7.1-7.1 2.3-2.3 3.2 3.2zM4 18.5h16v3H4z']],
-      retry: [['s', 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5']]
-    },
-    duo: {
-      settings: [['t', CIRCLE], ['s', 'M7.5 9.5h9M7.5 14.5h9'], ['f', 'M10 7.6a1.9 1.9 0 1 1 0 3.8 1.9 1.9 0 0 1 0-3.8zM14 12.6a1.9 1.9 0 1 1 0 3.8 1.9 1.9 0 0 1 0-3.8z']],
-      down: [['t', CIRCLE], ['s', 'M12 7v9.5M8 12.5l4 4 4-4']],
-      up: [['t', CIRCLE], ['s', 'M12 17V7.5M8 11.5l4-4 4 4']],
-      plus: [['t', CIRCLE], ['s', 'M12 7.5v9M7.5 12h9']],
-      pause: [['t', CIRCLE], ['s', 'M10 8.5v7M14 8.5v7']],
-      play: [['t', CIRCLE], ['f', 'M10 8.3v7.4a.6.6 0 0 0 .9.5l5.8-3.7a.6.6 0 0 0 0-1l-5.8-3.7a.6.6 0 0 0-.9.5z']],
-      file: [['t', 'M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z'], ['s', 'M14 2v6h6M8.5 13h7M8.5 17h5']],
-      close: [['t', CIRCLE], ['s', 'M15 9l-6 6M9 9l6 6']],
-      save: [['t', CIRCLE], ['s', 'M12 6.5v8M8.5 11.5l3.5 3.5 3.5-3.5M8 17.5h8']],
-      retry: [['t', CIRCLE], ['s', 'M7.5 12a4.5 4.5 0 1 0 1.5-3.4L7.5 10M7.5 7v3h3']]
-    }
+  // Parts: s = stroked line, f = solid fill, t = soft tint
+  const ICONS = {
+    settings: [['f', 'M5 10.2a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6zM12 10.2a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6zM19 10.2a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6z']],
+    down: [['s', 'M12 4.5v14M6.5 13l5.5 5.5 5.5-5.5']],
+    up: [['s', 'M12 19.5v-14M6.5 11 12 5.5l5.5 5.5']],
+    plus: [['s', 'M12 5v14M5 12h14']],
+    pause: [['f', 'M7.5 4.5h2.2a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H7.5a1 1 0 0 1-1-1v-13a1 1 0 0 1 1-1zM14.3 4.5h2.2a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-2.2a1 1 0 0 1-1-1v-13a1 1 0 0 1 1-1z']],
+    play: [['f', 'M8 5.2v13.6a1.1 1.1 0 0 0 1.7.9l10.3-6.8a1.1 1.1 0 0 0 0-1.8L9.7 4.3A1.1 1.1 0 0 0 8 5.2z']],
+    file: [['s', 'M14 3.5H7.5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V8zM14 3.5V8h4.5']],
+    close: [['s', 'M6.5 6.5l11 11M17.5 6.5l-11 11']],
+    save: [['s', 'M12 3.5v10.5M8 10l4 4 4-4M5 14.5v3a2.5 2.5 0 0 0 2.5 2.5h9a2.5 2.5 0 0 0 2.5-2.5v-3']],
+    retry: [['s', 'M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4.5H15']]
   }
-  const ICONS = ICON_SETS[THEMES[THEME].icons]
+
   const SVG_NS = 'http://www.w3.org/2000/svg'
   function icon (name) {
     const svg = document.createElementNS(SVG_NS, 'svg')
@@ -246,7 +202,7 @@
       await api('/api/login', { method: 'POST', json: { secret } })
       $('#login-secret').value = ''
       await showApp()
-      toast('Signed in. Welcome to the orchard.', 'ok')
+      toast('Signed in', 'ok')
     } catch (e) {
       err.textContent = e.message
       $('#login').hidden = false
@@ -359,7 +315,7 @@
     const empty = $('#empty')
     empty.hidden = visible.length > 0
     if (!empty.hidden) {
-      empty.querySelector('h2').textContent = torrents.length ? 'Nothing here' : 'Your orchard is empty'
+      empty.querySelector('h2').textContent = torrents.length ? 'Nothing here' : 'No torrents yet'
     }
   }
 
@@ -647,22 +603,6 @@
     $('#viewer').hidden = true
   }
   $('#viewer-close').addEventListener('click', closeViewer)
-
-  // ---------- look picker ----------
-  const picker = $('#theme-picker')
-  for (const [key, t] of Object.entries(THEMES)) {
-    const btn = h('button', {
-      class: `theme-option${key === THEME ? ' is-active' : ''}`,
-      type: 'button',
-      role: 'radio',
-      'aria-checked': String(key === THEME)
-    }, h('img', { src: `/icons/icon-${key}.svg`, alt: '', width: '40', height: '40' }), h('span', { text: t.name }))
-    btn.addEventListener('click', () => {
-      try { localStorage.setItem('al-theme', key) } catch {}
-      location.reload()
-    })
-    picker.append(btn)
-  }
 
   // ---------- settings ----------
   let pairTimer = null

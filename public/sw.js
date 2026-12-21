@@ -2,7 +2,7 @@
 // API calls are never cached. (Service workers only run over HTTPS or on
 // localhost; on plain http://192.168.x.x the app simply works without one.)
 'use strict'
-const CACHE = 'appleechers-v1'
+const CACHE = 'appleechers-v2'
 const SHELL = ['/', '/styles.css', '/app.js', '/manifest.webmanifest', '/icons/icon.svg', '/icons/apple-touch-icon.png']
 
 self.addEventListener('install', event => {
