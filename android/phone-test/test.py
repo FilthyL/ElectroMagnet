@@ -148,20 +148,25 @@ def tap(text):
 
 
 def press(text):
-    """Presses a button in a notification, opening the notification first if needed."""
+    """Presses a button of the app's notification, unfolding the notification first if needed."""
+    def middle(bounds):
+        left, top, right, bottom = map(int, bounds)
+        return (left + right) // 2, (top + bottom) // 2
+
     def there():
         button = find(text)
-        if not button:
-            folded = find('ElectroMagnet') or find('(?i:downloading .* torrent.*|everything is paused)')
-            opener = find('(?i:expand.*)')
-            if opener:
-                shell(f'input tap {opener[0]} {opener[1]}')
-            elif folded:
-                shell(f'input swipe {folded[0]} {folded[1]} {folded[0]} {folded[1] + 400} 300')
+        if button:
+            return button
+        shell('cmd statusbar expand-notifications')
+        time.sleep(2)
+        title = find('(?i:downloading .* torrents?|everything is paused|picking up .*)')
+        folds = re.findall(r'resource-id="android:id/expand_button"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', screen())
+        if title and folds and not find(text):
+            x, y = min(map(middle, folds), key=lambda at: abs(at[1] - title[1]))
+            shell(f'input tap {x} {y}')
             time.sleep(2)
-        return button
 
-    x, y = wait(f'"{text}" is in the notification', there)
+    x, y = wait(f'"{text}" is in the notification', there, 90)
     shell(f'input tap {x} {y}')
 
 
@@ -219,7 +224,8 @@ def main():
         with open(sys.argv[2], 'rb') as file:
             api('torrents', file.read(), kind='application/x-bittorrent')
     else:
-        found = api('search?kind=video&q=nosferatu')['results']
+        # The Internet Archive is sometimes too busy for a moment.
+        found = wait('the search answers', lambda: api('search?kind=video&q=nosferatu')['results'], 120)
         pick = min((r for r in found if (r.get('size') or 0) > 60_000_000), key=lambda r: r['size'])
         print(f'    {len(found)} results, picked {pick["title"]} ({pick["size"] // 1_000_000} MB)')
         PICKED.update(pick)
