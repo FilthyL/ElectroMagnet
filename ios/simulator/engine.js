@@ -1,6 +1,7 @@
 // Only for testing, never in a released app. The real engine, plus:
 // - a torrent peer to download from, standing in for the public network
 // - optionally losing its connections, the way iOS takes them away
+// - a note of every request for a file
 // - a log file, to see afterwards what happened
 
 import fs from 'node:fs'
@@ -14,6 +15,13 @@ console.log(`[test] Node.js ${process.version} on ${process.platform} ${process.
 
 const { ready } = await import('../engine/main.js')
 const { app, server } = await ready
+
+// What the player asks for, and what it gets.
+server().on('request', (req, res) => {
+  if (!req.url.includes('/files/')) return
+  const asked = `${req.method} ${req.headers.range || 'everything'}, ${req.headers.cookie ? 'signed in' : 'not signed in'}, by ${req.headers['user-agent']}`
+  res.on('close', () => console.log(`[test] file: ${asked}: ${res.statusCode}, ${res.writableFinished ? 'finished' : 'broken off'}`))
+})
 
 if (process.env.TEST_PEER) {
   setInterval(() => {

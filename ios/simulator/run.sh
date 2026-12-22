@@ -42,7 +42,6 @@ for attempt in 1 2 3; do
   try testSearchAndDownload "testSearchAndDownload-$attempt" && break
   [ "$attempt" -lt 3 ] || exit 1
 done
-cat "$out/notes.txt"
 echo 'Downloaded from archive.org:'
 (cd "$(container)/Documents" && find . -type f -exec ls -l {} +)
 [ -n "$(find "$(container)/Documents" -type f -size +0)" ]
@@ -55,14 +54,16 @@ for _ in $(seq 60); do grep -q ready "$out/seeder.log" && break; sleep 1; done
 grep -q ready "$out/seeder.log"
 TEST_RUNNER_FIRST_MAGNET=$(cat "$work/first test file.magnet")
 TEST_RUNNER_SECOND_MAGNET=$(cat "$work/second test file.magnet")
-export TEST_RUNNER_FIRST_MAGNET TEST_RUNNER_SECOND_MAGNET TEST_RUNNER_TORRENT="$work/first test file.torrent"
+TEST_RUNNER_TONE_MAGNET=$(cat "$work/test tone.magnet")
+export TEST_RUNNER_FIRST_MAGNET TEST_RUNNER_SECOND_MAGNET TEST_RUNNER_TONE_MAGNET TEST_RUNNER_TORRENT="$work/first test file.torrent"
 ./prepare.sh simulator/engine.js
 engine_log() { cat "$(container)/Library/Application Support/engine/status/engine.log"; }
-for name in testTorrentFile testMagnetLink testComingBack; do
+for name in testTorrentFile testMagnetLink testComingBack testPlayer; do
   try "$name" "$name" || { engine_log || true; exit 1; }
+  engine_log | tee "$out/engine-$name.log"
 done
-engine_log | tee "$out/engine.log"
-grep -q 'the connections were gone, starting new ones' "$out/engine.log"
+grep -q 'the connections were gone, starting new ones' "$out/engine-testComingBack.log"
+cat "$out/notes.txt"
 for name in 'first test file' 'second test file'; do
   cmp "$work/shared/$name.bin" "$(container)/Documents/$name.bin"
   echo "Arrived in one piece: $name"

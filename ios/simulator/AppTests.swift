@@ -61,10 +61,7 @@ final class AppTests: XCTestCase {
         page.buttons["Play"].firstMatch.tap()
         let stop = page.buttons["Close preview"]
         XCTAssert(stop.waitForExistence(timeout: 10), "the player didn't open")
-        // Simulators without a graphics card are slow to show the player, so this is only noted, for a person to judge.
-        let playing = page.buttons.matching(NSPredicate(format: "label ==[c] 'pause'")).firstMatch.waitForExistence(timeout: 30)
-        note("The player is playing: \(playing)")
-        if !playing { note(page.debugDescription) }
+        sleep(4)
         photo("7-player")
         stop.tap()
 
@@ -123,6 +120,28 @@ final class AppTests: XCTestCase {
         let both = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 2"), object: finished)
         XCTAssertEqual(XCTWaiter.wait(for: [both], timeout: 180), .completed, "the download didn't finish")
         photo("13-second")
+    }
+
+    /// With the test engine: a sound is played. Only noted, because simulators on
+    /// GitHub's computers have no sound device. The engine's log says what was asked for.
+    func testPlayer() throws {
+        start()
+        try open(XCTUnwrap(settings["TONE_MAGNET"]))
+        let confirm = page.buttons["Start download"]
+        XCTAssert(confirm.waitForExistence(timeout: 30), "the magnet link didn't arrive")
+        confirm.tap()
+        let row = page.buttons.matching(NSPredicate(format: "label BEGINSWITH 'test tone' AND label CONTAINS 'ratio'")).firstMatch
+        XCTAssert(row.waitForExistence(timeout: 120), "the download didn't finish")
+        row.tap()
+        let play = page.buttons["Play"].firstMatch
+        XCTAssert(play.waitForExistence(timeout: 30))
+        play.tap()
+        XCTAssert(page.buttons["Close preview"].waitForExistence(timeout: 20), "the player didn't open")
+        let pause = page.buttons.matching(NSPredicate(format: "label ==[c] 'pause'")).firstMatch
+        note("The sound started playing: \(pause.waitForExistence(timeout: 60))")
+        photo("14-player")
+        let player = page.otherElements.matching(NSPredicate(format: "label == 'Preview, web dialog'")).firstMatch
+        for item in player.descendants(matching: .any).allElementsBoundByIndex where !item.label.isEmpty { note("  \(item.label)") }
     }
 
     private func start() {
