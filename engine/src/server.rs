@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::convert::Infallible;
 use std::io;
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -20,14 +20,15 @@ use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode, header};
 use hyper_util::rt::{TokioIo, TokioTimer};
+use parking_lot::Mutex;
 use serde_json::{Map, Value, json};
-use tokio::io::{AsyncReadExt, AsyncSeekExt};
-use tokio::net::TcpListener;
-use tokio::sync::Semaphore;
+use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::{Notify, Semaphore};
 use tokio_rustls::TlsAcceptor;
 use url::Url;
 
-use crate::auth::{Auth, COOKIE, cookie, host_allowed, random};
+use crate::auth::{Auth, COOKIE, cookie, host_allowed, random, random_text};
 use crate::engine::{self, Engine};
 use crate::http::Http;
 use crate::meta::MAX_TORRENT_BYTES;
@@ -82,6 +83,8 @@ fn inline_type(name: &str) -> Option<&'static str> {
 pub struct Config {
     pub data: PathBuf,
     pub downloads: PathBuf,
+    /// See `engine::Config::downloads_name`.
+    pub downloads_name: Option<String>,
     /// See `engine::Config::picker`.
     pub picker: Option<Arc<dyn Picker>>,
     #[cfg(feature = "testing")]
@@ -99,6 +102,7 @@ impl Config {
         Self {
             data,
             downloads,
+            downloads_name: None,
             picker: None,
             #[cfg(feature = "testing")]
             offline: false,
@@ -127,6 +131,9 @@ pub struct App {
     extra_hosts: HashSet<String>,
     trust_proxy: bool,
     open_files: Arc<Semaphore>,
+    /// An address nobody else knows, see `answers_at`.
+    knock: Mutex<String>,
+    heard: Notify,
 }
 
 fn reply(status: u16, kind: &str, body: impl Into<Bytes>) -> Reply {
@@ -209,6 +216,7 @@ impl App {
         let settings = engine::Config {
             picker: config.picker,
             downloads: config.downloads,
+            downloads_name: config.downloads_name,
             data: config.data.clone(),
             open_port: config.open_port,
             #[cfg(feature = "testing")]
@@ -229,6 +237,8 @@ impl App {
             extra_hosts: config.extra_hosts,
             trust_proxy: config.trust_proxy,
             open_files: Arc::new(Semaphore::new(12)),
+            knock: Default::default(),
+            heard: Default::default(),
         });
         let watched = Arc::downgrade(&app);
         tokio::spawn(async move {
@@ -258,6 +268,19 @@ impl App {
                 crate::log(&format!("a new item was not added: {}", e.message));
             }
         }
+    }
+
+    /// Whether requests to this port still reach us, and not nobody or another app.
+    pub async fn answers_at(&self, port: u16) -> bool {
+        let secret = format!("/{}", random_text(24));
+        self.knock.lock().clone_from(&secret);
+        let knock = async {
+            let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await?;
+            stream.write_all(format!("GET {secret} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n").as_bytes()).await?;
+            self.heard.notified().await;
+            io::Result::Ok(())
+        };
+        matches!(tokio::time::timeout(Duration::from_secs(3), knock).await, Ok(Ok(())))
     }
 
     /// Answers requests until the listener is dropped.
@@ -325,6 +348,9 @@ impl App {
         }
         let url = Url::parse(&format!("http://localhost{target}")).map_err(|_| bad("Bad request"))?;
         let reading = matches!(*request.method(), Method::GET | Method::HEAD);
+        if self.knock.lock().as_str() == url.path() {
+            self.heard.notify_one();
+        }
         if url.path().starts_with("/api/") {
             if !reading && !same_origin(&request) {
                 return Err(InputError::new(403, "Blocked cross-site request."));

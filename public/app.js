@@ -15,8 +15,9 @@
     }
   }
 
-  // True inside the Android app, where the torrent engine runs on the phone itself.
+  // True inside the Android and iPhone apps, where the torrent engine runs on the phone itself.
   const onPhone = / ElectromagnetPhone$/.test(navigator.userAgent)
+  const onIPhone = onPhone && /iPhone/.test(navigator.userAgent)
 
   // ---------- icons (static, trusted) ----------
   // Parts: s = stroked line, f = solid fill
@@ -601,6 +602,7 @@
   let pollTimer = null
   let polling = false
   let offlineShown = false
+  let failures = 0
   async function refresh () {
     try {
       const data = await api('/api/torrents')
@@ -610,8 +612,10 @@
       renderList()
       if (detailHash) await refreshDetail()
       offlineShown = false
+      failures = 0
     } catch (e) {
-      if (e.status === 0 && !offlineShown) {
+      // On iPhone the engine needs a moment after the app was in the background.
+      if (e.status === 0 && ++failures > (onIPhone ? 8 : 0) && !offlineShown) {
         offlineShown = true
         toast(e.message, 'err')
       }
@@ -1350,7 +1354,7 @@
   // ---------- settings ----------
   if (onPhone) {
     for (const id of ['install-title', 'install-help', 'pair-new', 'sign-out']) $('#' + id).hidden = true
-    $('#stay-on').hidden = false
+    $('#stay-on').hidden = onIPhone // iOS has no such setting
     $('#folder-tools').hidden = false
     $('#phone-rules').hidden = false
     $('#backup-save').href = saveLink('backup', 'ElectroMagnet list.json')

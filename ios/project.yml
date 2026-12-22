@@ -1,0 +1,62 @@
+# Describes the Xcode project. ios/prepare.sh turns it into ElectroMagnet.xcodeproj.
+name: ElectroMagnet
+options:
+  bundleIdPrefix: app.electromagnet
+  deploymentTarget:
+    iOS: "16.4" # the page uses parts of Safari that arrived in this version
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: 1.0.0
+    CURRENT_PROJECT_VERSION: 1
+    ENGINE: phone # which engine to use, see prepare.sh
+  configs:
+    release:
+      SWIFT_OPTIMIZATION_LEVEL: -Osize
+targets:
+  ElectroMagnet:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.electromagnet
+        INFOPLIST_FILE: App/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_OBJC_BRIDGING_HEADER: App/engine.h
+        SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+        TARGETED_DEVICE_FAMILY: "1" # iPads run it as an iPhone app
+        LIBRARY_SEARCH_PATHS: $(PROJECT_DIR)/.engine/$(ENGINE)
+        OTHER_LDFLAGS: -lelectromagnet -framework Security -framework SystemConfiguration
+      configs:
+        release:
+          # Leaves out names that only a debugger needs.
+          DEPLOYMENT_POSTPROCESSING: YES
+          STRIP_INSTALLED_PRODUCT: YES
+          STRIP_STYLE: all
+  Tests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: simulator
+        includes: ["*.swift"]
+      - path: App/PhoneRules.swift # tested by itself as well
+    dependencies:
+      - target: ElectroMagnet
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.electromagnet.tests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  ElectroMagnet:
+    build:
+      targets:
+        ElectroMagnet: all
+        Tests: [test]
+    run:
+      config: Release
+    test:
+      config: Release
+      targets: [Tests]

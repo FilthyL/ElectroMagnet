@@ -91,6 +91,8 @@ pub struct Config {
     /// Opens folders chosen with the phone's folder picker.
     pub picker: Option<Arc<dyn Picker>>,
     pub downloads: PathBuf,
+    /// What to call that folder, if its path would mean nothing to people.
+    pub downloads_name: Option<String>,
     pub data: PathBuf,
     /// No finding of other people at all.
     #[cfg(feature = "testing")]
@@ -772,8 +774,7 @@ impl Engine {
         let mut known = None;
         if let Some(handle) = handle {
             let _ = self.session.pause(&handle).await;
-            // What the library has on disk about this can be a little behind.
-            known = Api::new(self.session.clone(), None).api_dump_haves(handle.id().into()).ok().map(|(have, _)| have.as_raw_slice().to_vec());
+            known = self.known_pieces(&handle);
             self.forget(&handle).await;
         }
         match known.filter(|_| trust) {
@@ -783,6 +784,11 @@ impl Engine {
             None => {}
         }
         Ok(())
+    }
+
+    /// The pieces it has. What the library has on disk about this can be a little behind.
+    fn known_pieces(&self, handle: &ManagedTorrentHandle) -> Option<Vec<u8>> {
+        Api::new(self.session.clone(), None).api_dump_haves(handle.id().into()).ok().map(|(have, _)| have.as_raw_slice().to_vec())
     }
 
     /// First in the queue, or last.
@@ -1115,7 +1121,11 @@ impl Engine {
     pub fn settings(&self) -> Value {
         let state = self.state.lock();
         let normal = state.folder.id.is_empty();
-        let folder = if normal { self.config.downloads.to_string_lossy().into_owned() } else { state.folder.label.clone() };
+        let folder = match (&self.config.downloads_name, normal) {
+            (_, false) => state.folder.label.clone(),
+            (Some(name), true) => name.clone(),
+            (None, true) => self.config.downloads.to_string_lossy().into_owned(),
+        };
         let mut all = json!({
             "downloadLimit": state.download_limit, "uploadLimit": state.upload_limit, "downloadDir": folder, "ownFolder": !normal,
             "allPaused": state.all_paused, "totalDown": state.total_down, "totalUp": state.total_up,
@@ -1210,12 +1220,15 @@ impl Engine {
     /// What the phone's notification shows, and whether the phone has to stay awake.
     pub fn status(&self) -> Value {
         let mut state = self.state.lock();
-        let (mut busy, mut speed, mut waiting, mut resting) = (0, 0, 0, 0);
+        let counted = self.count(&mut state);
+        state.changed |= counted;
+        let (mut busy, mut speed, mut left, mut waiting, mut resting) = (0, 0, 0, 0, 0);
         for entry in state.entries.values_mut() {
             let summary = entry.summary();
             if matches!(summary["status"].as_str(), Some("downloading" | "metadata")) {
                 busy += 1;
                 speed += summary["downloadSpeed"].as_u64().unwrap_or(0);
+                left += entry.length.saturating_sub(summary["downloaded"].as_u64().unwrap_or(0));
             }
             // Those that go on by themselves once the phone allows it again.
             resting += u32::from(entry.waiting == Some("all") && !entry.is_done());
@@ -1223,7 +1236,7 @@ impl Engine {
         }
         let done = state.entries.values().filter(|e| e.completed.is_some()).max_by_key(|e| e.completed);
         let done = done.map(|e| json!({ "id": e.hash, "name": e.title.as_ref().unwrap_or(&e.name), "at": e.completed }));
-        json!({ "downloading": busy, "speed": speed, "done": done, "waiting": waiting, "resting": resting, "held": state.held, "allPaused": state.all_paused, "rules": state.rules.to_json() })
+        json!({ "downloading": busy, "speed": speed, "left": left, "arrived": state.total_down, "done": done, "waiting": waiting, "resting": resting, "held": state.held, "allPaused": state.all_paused, "rules": state.rules.to_json() })
     }
 
     /// Adds what was sent and received since the last time to the totals.
@@ -1415,8 +1428,29 @@ impl Engine {
         if let Some(clock) = self.clock.lock().take() {
             clock.abort();
         }
-        self.state.lock().changed = true;
+        self.trackers.stop();
+        let _gate = self.gate.lock().await;
+        let mut running = Vec::new();
+        {
+            let mut state = self.state.lock();
+            for entry in state.entries.values_mut() {
+                entry.summary(); // takes over the latest numbers
+                let Some(run) = entry.run.take() else { continue };
+                if let Some(looking) = run.looking {
+                    looking.abort();
+                }
+                running.extend(run.handle.map(|handle| (self.resume_file(&entry.hash, "bitv"), handle)));
+            }
+            state.changed = true;
+        }
         self.save().await;
+        for (bits, handle) in running {
+            let _ = self.session.pause(&handle).await;
+            // Otherwise all of its files would have to be read again next time.
+            if let Some(known) = self.known_pieces(&handle) {
+                let _ = fs::write(bits, known);
+            }
+        }
         self.session.stop().await;
     }
 }
@@ -1489,7 +1523,8 @@ async fn open_session(config: &Config, places: &Places, ipv4_only: bool) -> anyh
             ..Default::default()
         }),
         disable_trackers: config.is_offline(),
-        disable_local_service_discovery: config.is_offline(),
+        // Finding people on the same Wi-Fi needs a permission on iPhones that only Apple hands out.
+        disable_local_service_discovery: config.is_offline() || cfg!(target_os = "ios"),
         fastresume: true,
         persistence: Some(SessionPersistenceConfig::Json { folder: Some(resume) }),
         listen: (!config.is_offline()).then(|| ListenerOptions { enable_upnp_port_forwarding: config.open_port, ipv4_only, ..Default::default() }),

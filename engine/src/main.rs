@@ -1,6 +1,6 @@
 //! ElectroMagnet on a computer: run this, then open it on your phone.
 
-#![cfg_attr(target_os = "android", allow(unused))]
+#![cfg_attr(any(target_os = "android", target_os = "ios"), allow(unused))]
 
 use std::net::{IpAddr, UdpSocket};
 use std::sync::Arc;
@@ -34,10 +34,10 @@ fn encryption() -> anyhow::Result<Option<TlsAcceptor>> {
     Ok(Some(TlsAcceptor::from(Arc::new(config))))
 }
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", target_os = "ios"))]
 fn show_code(_: &str) {}
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn show_code(address: &str) {
     let Ok(code) = qrcode::QrCode::new(address) else { return };
     println!("  Scan this with your phone's camera to open and sign in (same Wi-Fi):\n");

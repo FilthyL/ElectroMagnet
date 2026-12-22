@@ -1,14 +1,16 @@
-//! ElectroMagnet's torrent engine. The Android app loads it as a library; on a
-//! computer it runs as a program and is opened in a browser.
+//! ElectroMagnet's torrent engine. The Android and iPhone apps have it inside;
+//! on a computer it runs as a program and is opened in a browser.
 
 #![forbid(unsafe_op_in_unsafe_fn)]
-#![cfg_attr(not(target_os = "android"), forbid(unsafe_code))]
+#![cfg_attr(not(any(target_os = "android", target_os = "ios", feature = "testing")), forbid(unsafe_code))]
 
 #[cfg(target_os = "android")]
 mod android;
 pub mod auth;
 pub mod engine;
 pub mod http;
+#[cfg(any(target_os = "ios", all(unix, feature = "testing")))]
+pub mod ios;
 pub mod meta;
 pub mod rules;
 pub mod search;

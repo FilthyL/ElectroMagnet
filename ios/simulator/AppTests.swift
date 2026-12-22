@@ -1,0 +1,487 @@
+import XCTest
+
+/// Uses the app in an iPhone Simulator the way a person would, and asks the engine
+/// and the disk whether it really happened. Started by ios/simulator/run.sh, which
+/// installs the app anew before every test.
+final class AppTests: XCTestCase {
+    private let app = XCUIApplication()
+    private let settings = ProcessInfo.processInfo.environment
+    private var page: XCUIElement { app.webViews.firstMatch }
+    private var phone: XCUIApplication { XCUIApplication(bundleIdentifier: "com.apple.springboard") }
+
+    override func setUp() {
+        continueAfterFailure = false
+    }
+
+    override func tearDown() {
+        if let run = testRun, run.totalFailureCount > 0 {
+            photo("failed")
+            note(app.debugDescription)
+            note((try? text(at: "Library/notes.log")) ?? "The app left no notes.")
+        }
+    }
+
+    // MARK: - The engine as it is released, and the real internet
+
+    func testSearchAndDownload() throws {
+        app.launch()
+        seen("Search or add a torrent", 90)
+        seen("No torrents")
+        photo("start")
+        try signIn()
+
+        press("Settings")
+        seen("On My iPhone/ElectroMagnet")
+        XCTAssertFalse(thing("Keep running in the background").exists, "iOS has no such setting")
+        photo("settings")
+        press("Licences")
+        XCTAssert(page.staticTexts.containing(NSPredicate(format: "label CONTAINS 'librqbit'")).firstMatch.waitForExistence(timeout: 20))
+        close()
+        close()
+
+        press("Search or add a torrent")
+        let box = page.textFields.firstMatch
+        XCTAssert(box.waitForExistence(timeout: 10))
+        box.tap()
+        box.typeText(try XCTUnwrap(settings["SEARCH"]) + "\n")
+        let results = page.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Download '"))
+        XCTAssert(results.firstMatch.waitForExistence(timeout: 90), "the search found nothing")
+        sleep(3) // for the pictures
+        photo("search")
+        results.firstMatch.tap()
+        XCTAssert(page.buttons.matching(NSPredicate(format: "label ENDSWITH ' added'")).firstMatch.waitForExistence(timeout: 60), "the torrent wasn't added")
+        close()
+        allow()
+        try until("it arrived", 400) { $0["status"] as? String == "seeding" }
+        photo("finished")
+        try checkSizes()
+
+        // A finished file can be handed to another app.
+        row().tap()
+        let open = page.links.matching(NSPredicate(format: "label ENDSWITH 'in another app'")).firstMatch
+        XCTAssert(open.waitForExistence(timeout: 60), "the file list didn't appear")
+        photo("detail")
+        reach(open).tap()
+        XCTAssert(app.otherElements["ActivityListView"].waitForExistence(timeout: 60), "the share sheet didn't appear")
+        photo("share")
+    }
+
+    // MARK: - Adding
+
+    func testMagnetLink() throws {
+        try start()
+        try openLink(magnet("first test file"))
+        seen("Start download", 60)
+        photo("magnet")
+        XCTAssertEqual(try torrents().count, 0, "it started without asking")
+        press("Start download")
+        allow()
+        try until("it arrived", 180) { $0["status"] as? String == "seeding" }
+        try checkContents("first test file.bin")
+    }
+
+    func testTorrentFileAndChoosing() throws {
+        try start()
+        app.open(URL(fileURLWithPath: try folder("SHARED").appendingPathComponent("three files.torrent").path))
+        seen("three files.torrent", 60)
+        XCTAssertEqual(try torrents().count, 0, "it started without asking")
+        press("Choose the files first")
+        press("Start download")
+        try until("it waits for the choice", 60) { $0["status"] as? String == "choosing" }
+        allow()
+        row().tap()
+        press("one.bin")
+        press("three.bin")
+        photo("choosing")
+        press(page.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Download 1 file'")).firstMatch)
+        try until("only that one arrived", 120) { $0["status"] as? String == "seeding" && $0["length"] as? Int == 2 << 20 }
+        try checkContents("three files/two.bin")
+        XCTAssertFalse(exists("Documents/three files/one.bin"), "a file arrived that wasn't wanted")
+    }
+
+    // MARK: - Controls
+
+    func testPausingAndRules() throws {
+        try start()
+        try slowly()
+        try add("first test file")
+        allow()
+        try until("it downloads", 60) { ($0["downloaded"] as? Int ?? 0) > 0 }
+
+        press("Sort, filter and select")
+        press("Pause everything")
+        try until("everything rests", 20) { $0["waitingFor"] as? String == "all" }
+        seen("Everything is paused")
+        photo("all-paused")
+        press("Sort, filter and select")
+        press("Resume everything")
+        try until("it goes on", 30) { $0["status"] as? String == "downloading" }
+
+        // Simulators have no battery, so they never charge.
+        press("Settings")
+        press("Only while charging")
+        try until("it waits for the charger", 30) { $0["waitingFor"] as? String == "charging" }
+        let before = try torrent()["downloaded"] as? Int
+        sleep(6)
+        XCTAssertEqual(try torrent()["downloaded"] as? Int, before, "nothing may arrive while it waits")
+        close()
+        seen("Waiting for the charger")
+        photo("waiting")
+        press("Settings")
+        press("Only while charging")
+        try until("it goes on", 30) { $0["status"] as? String == "downloading" }
+    }
+
+    func testHoldAndDelete() throws {
+        try start()
+        try slowly()
+        try add("second test file")
+        allow()
+        try until("it downloads", 60) { ($0["downloaded"] as? Int ?? 0) > 0 }
+        row().press(forDuration: 1.2)
+        for line in ["Pause", "Details", "Copy magnet link", "Remove from the list", "Remove and delete files"] { seen(line) }
+        photo("menu")
+        press("Pause")
+        try until("it pauses", 20) { $0["status"] as? String == "paused" }
+        row().press(forDuration: 1.2)
+        press("Resume")
+        try api("settings", ["downloadLimit": -1])
+        try until("it arrived", 120) { $0["status"] as? String == "seeding" }
+        try checkContents("second test file.bin")
+        row().press(forDuration: 1.2)
+        press("Remove and delete files")
+        XCTAssertEqual(try torrents().count, 1, "deleting takes a second tap")
+        press("Tap again to delete the files")
+        seen("No torrents", 30)
+        XCTAssertEqual(try torrents().count, 0)
+        XCTAssertFalse(exists("Documents/second test file.bin"), "the file is still there")
+    }
+
+    func testBackup() throws {
+        try start()
+        try add("second test file")
+        allow()
+        try until("it arrived", 120) { $0["status"] as? String == "seeding" }
+        press("Settings")
+        press("Save a copy")
+        let save = app.buttons.matching(NSPredicate(format: "label IN {'Save', 'Move', 'Export'}")).firstMatch
+        XCTAssert(save.waitForExistence(timeout: 60), "iOS didn't ask where to save it")
+        sleep(3)
+        photo("backup")
+        save.tap()
+        let copy = "Documents/ElectroMagnet list.json"
+        XCTAssert(eventually(30) { self.exists(copy) }, "the copy wasn't saved")
+        XCTAssert(try text(at: copy).contains("second%20test%20file"), "the torrent isn't in the copy")
+
+        let hash = try XCTUnwrap(try torrent()["infoHash"] as? String)
+        try api("torrents/\(hash)?deleteFiles=1", method: "DELETE")
+        press("Put a copy back")
+        choose("ElectroMagnet list")
+        try until("it is back, and downloads again", 120) { $0["infoHash"] as? String == hash && $0["status"] as? String == "seeding" }
+    }
+
+    /// A folder outside the app, picked with the phone's own picker.
+    func testChosenFolder() throws {
+        let films = try folder("FILMS")
+        try start()
+        press("Settings")
+        press("Change folder")
+        pick("Films")
+        XCTAssert(eventually(30) { (try? self.api("settings") as? [String: Any])?["downloadDir"] as? String == "Films" }, "the folder isn't used")
+        seen("Films")
+        photo("folder")
+        close()
+        try add("second test file")
+        allow()
+        try until("it arrived there", 120) { $0["status"] as? String == "seeding" }
+        let file = films.appendingPathComponent("second test file.bin")
+        XCTAssertEqual(try Data(contentsOf: file), try shared("second test file.bin"))
+        XCTAssertFalse(exists("Documents/second test file.bin"))
+
+        // The access lasts after the app was closed.
+        app.terminate()
+        try start()
+        try until("it still has the file", 60) { $0["status"] as? String == "seeding" }
+        try add("test tone")
+        try until("new ones go there too", 60) { $0["name"] as? String == "test tone.wav" && $0["status"] as? String == "seeding" }
+        XCTAssertEqual(try Data(contentsOf: films.appendingPathComponent("test tone.wav")), try shared("test tone.wav"))
+        for one in try torrents() { try api("torrents/\(one["infoHash"] ?? "")?deleteFiles=1", method: "DELETE") }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: films.path).filter { !$0.hasPrefix(".") }, [], "files are left in the folder")
+    }
+
+    // MARK: - In the background
+
+    /// What iOS allows every app: it goes on for a while, then pauses, and carries on when opened.
+    func testBackground() throws {
+        try start()
+        try slowly()
+        try add("first test file")
+        allow()
+        try until("it downloads", 60) { ($0["downloaded"] as? Int ?? 0) > 0 }
+        let first = try XCTUnwrap(try torrent()["downloaded"] as? Int)
+        XCUIDevice.shared.press(.home)
+        sleep(15)
+        let second = try XCTUnwrap(try torrent()["downloaded"] as? Int)
+        note("In 15 seconds in the background, \(second - first) bytes arrived.")
+        XCTAssertGreaterThan(second - first, Self.slow * 5, "it must go on right after leaving the app")
+        sleep(40)
+        note("After 55 seconds in the background, the engine \((try? torrent()) == nil ? "is paused by iOS" : "still answers").")
+        app.activate()
+        seen("Search or add a torrent", 60)
+        try api("settings", ["downloadLimit": -1])
+        try until("it finishes", 180) { $0["status"] as? String == "seeding" }
+        try checkContents("first test file.bin")
+        note(try text(at: "Library/notes.log"))
+    }
+
+    /// iOS takes the connections of a paused app away. Coming back has to repair that.
+    func testComingBack() throws {
+        app.launchEnvironment["TEST_LOSE_CONNECTIONS"] = "60"
+        try start()
+        try slowly()
+        try add("first test file")
+        allow()
+        try until("some of it arrived", 60) { ($0["progress"] as? Double ?? 0) > 0.1 }
+        XCTAssert(eventually(90) { (try? self.text(at: "Library/notes.log"))?.contains("the connections are gone") == true })
+        XCTAssertThrowsError(try torrents(), "the engine should be out of reach now")
+        XCUIDevice.shared.press(.home)
+        sleep(5)
+        app.activate()
+        XCTAssert(eventually(60) { (try? self.signIn()) != nil }, "the engine didn't come back")
+        try until("it carries on where it was", 60) { ["downloading", "seeding"].contains($0["status"] as? String) && ($0["progress"] as? Double ?? 0) > 0.1 }
+        try openLink(magnet("second test file"))
+        seen("Start download", 60)
+        press("Start download")
+        try api("settings", ["downloadLimit": -1])
+        XCTAssert(eventually(180) { (try? self.torrents())?.filter { $0["status"] as? String == "seeding" }.count == 2 }, "the downloads didn't finish")
+        try checkContents("first test file.bin")
+        try checkContents("second test file.bin")
+        photo("back")
+    }
+
+    // MARK: - Playing
+
+    func testPlaying() throws {
+        try start()
+        try add("test tone")
+        allow()
+        try until("it arrived", 60) { $0["status"] as? String == "seeding" }
+        row().tap()
+        press("Play")
+        seen("Close preview", 30)
+        let pause = page.buttons.matching(NSPredicate(format: "label ==[c] 'pause'")).firstMatch
+        let plays = pause.waitForExistence(timeout: 60)
+        photo("player")
+        XCTAssert(plays, "the sound doesn't play")
+    }
+
+    // MARK: - The rules themselves
+
+    func testRulesAboutThePhone() {
+        let free = PhoneState(vpn: false, wifi: true, charging: false, battery: 0.5)
+        XCTAssertEqual(PhoneRules().reason(PhoneState()), "", "without rules anything goes")
+        XCTAssertEqual(PhoneRules(wifiOnly: true).reason(free), "")
+        XCTAssertEqual(PhoneRules(wifiOnly: true).reason(PhoneState(vpn: true)), "wifi")
+        XCTAssertEqual(PhoneRules(vpnOnly: true).reason(free), "vpn")
+        XCTAssertEqual(PhoneRules(vpnOnly: true).reason(PhoneState(vpn: true)), "")
+        XCTAssertEqual(PhoneRules(chargingOnly: true).reason(free), "charging")
+        XCTAssertEqual(PhoneRules(chargingOnly: true, batterySaver: true).reason(PhoneState(charging: true, battery: 0.1)), "")
+        XCTAssertEqual(PhoneRules(batterySaver: true).reason(PhoneState(battery: 0.19)), "battery")
+        XCTAssertEqual(PhoneRules(batterySaver: true).reason(PhoneState(battery: 0.2)), "")
+        XCTAssertEqual(PhoneRules(batterySaver: true).reason(PhoneState(battery: -1)), "", "unknown isn't low")
+        XCTAssertEqual(PhoneRules().reasonAsleep, "")
+        XCTAssertEqual(PhoneRules(wifiOnly: true, vpnOnly: true).reasonAsleep, "vpn")
+        for name in ["utun3", "ipsec0", "ppp0"] { XCTAssert(PhoneState.isVPN(name), name) }
+        for name in ["en0", "pdp_ip0", "lo0", nil] { XCTAssertFalse(PhoneState.isVPN(name)) }
+    }
+
+    // MARK: - Using the screen
+
+    private func start() throws {
+        app.launchEnvironment["TEST_PEER"] = settings["PEER"]
+        app.launch()
+        seen("Search or add a torrent", 120)
+        XCTAssert(eventually(30) { (try? self.signIn()) != nil }, "the engine doesn't answer")
+    }
+
+    private func thing(_ label: String) -> XCUIElement {
+        page.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
+    }
+
+    private func seen(_ label: String, _ seconds: TimeInterval = 30, line: UInt = #line) {
+        XCTAssert(thing(label).waitForExistence(timeout: seconds), "“\(label)” isn't on the screen", line: line)
+    }
+
+    private func press(_ label: String, line: UInt = #line) {
+        seen(label, line: line)
+        let buttons = page.buttons.matching(NSPredicate(format: "label == %@", label))
+        press(buttons.count > 0 ? buttons.firstMatch : thing(label), line: line)
+    }
+
+    private func press(_ element: XCUIElement, line: UInt = #line) {
+        XCTAssert(element.waitForExistence(timeout: 30), "it isn't on the screen", line: line)
+        reach(element).tap()
+    }
+
+    private func reach(_ element: XCUIElement) -> XCUIElement {
+        for _ in 0..<8 where !element.isHittable { app.swipeUp(velocity: .slow) }
+        return element
+    }
+
+    private func close() {
+        let buttons = page.buttons.matching(NSPredicate(format: "label == 'Close'"))
+        (buttons.allElementsBoundByIndex.first { $0.isHittable } ?? buttons.firstMatch).tap()
+    }
+
+    /// The first torrent in the list.
+    private func row() -> XCUIElement {
+        let rows = page.buttons.matching(NSPredicate(format: "label CONTAINS ' MB' OR label CONTAINS ' KB' OR label CONTAINS ' B/s'"))
+        XCTAssert(rows.firstMatch.waitForExistence(timeout: 30), "the torrent isn't in the list")
+        return rows.firstMatch
+    }
+
+    /// With the first download the app asks whether it may say when something is finished.
+    private func allow() {
+        let button = phone.alerts.buttons["Allow"]
+        if button.waitForExistence(timeout: 15) { button.tap() }
+    }
+
+    /// Opens a link the way another app does. iOS may ask first.
+    private func openLink(_ link: String) throws {
+        XCUIDevice.shared.system.open(try XCTUnwrap(URL(string: link)))
+        let ask = phone.buttons["Open"]
+        if ask.waitForExistence(timeout: 10) { ask.tap() }
+    }
+
+    /// Picks a file in the phone's own picker, which starts where it was used last.
+    private func choose(_ name: String) {
+        let files = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'choose file'")).firstMatch
+        if files.waitForExistence(timeout: 5) { files.tap() }
+        let file = app.cells.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
+        XCTAssert(file.waitForExistence(timeout: 60), "\(name) isn't in the picker")
+        sleep(2)
+        photo("picker")
+        file.tap()
+        let open = app.buttons["Open"]
+        if open.waitForExistence(timeout: 5) { open.tap() }
+    }
+
+    /// Goes from the app's own folder to one next to it, and uses that.
+    private func pick(_ name: String) {
+        let open = app.buttons["Open"]
+        XCTAssert(open.waitForExistence(timeout: 60), "the picker didn't open")
+        sleep(3)
+        photo("picker-first")
+        let folder = app.cells.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
+        if !folder.exists { app.navigationBars.buttons.firstMatch.tap() }
+        XCTAssert(folder.waitForExistence(timeout: 30), "\(name) isn't in the picker")
+        folder.tap()
+        sleep(3)
+        photo("picker")
+        open.tap()
+    }
+
+    // MARK: - Asking the engine
+
+    private static let slow = 250_000 // bytes a second, so there is time to test
+    private var cookie = ""
+
+    private func signIn() throws {
+        cookie = ""
+        let secret = try JSONSerialization.jsonObject(with: Data(try text(at: "Library/Application Support/engine/data/secret.json").utf8)) as? [String: Any]
+        try api("login", ["secret": XCTUnwrap(secret?["token"])])
+    }
+
+    @discardableResult
+    private func api(_ path: String, _ body: [String: Any]? = nil, file: Data? = nil, method: String? = nil) throws -> Any {
+        var request = URLRequest(url: try XCTUnwrap(URL(string: "http://127.0.0.1:8787/api/\(path)")), timeoutInterval: 10)
+        request.httpMethod = method ?? (body == nil && file == nil ? "GET" : "POST")
+        request.httpBody = try file ?? body.map { try JSONSerialization.data(withJSONObject: $0) }
+        request.setValue(file == nil ? "application/json" : "application/x-bittorrent", forHTTPHeaderField: "Content-Type")
+        request.setValue("1", forHTTPHeaderField: "X-Electromagnet")
+        request.setValue(cookie, forHTTPHeaderField: "Cookie")
+        request.httpShouldHandleCookies = false
+        var answer: Result<(Data, HTTPURLResponse), Error> = .failure(URLError(.timedOut))
+        let done = DispatchSemaphore(value: 0)
+        URLSession.shared.dataTask(with: request) { data, response, error in
+            if let data, let response = response as? HTTPURLResponse { answer = .success((data, response)) } else if let error { answer = .failure(error) }
+            done.signal()
+        }.resume()
+        _ = done.wait(timeout: .now() + 15)
+        let (data, response) = try answer.get()
+        guard response.statusCode < 300 else { throw URLError(.badServerResponse, userInfo: ["said": String(decoding: data, as: UTF8.self)]) }
+        if let new = response.value(forHTTPHeaderField: "Set-Cookie") { cookie = String(new.prefix { $0 != ";" }) }
+        return try JSONSerialization.jsonObject(with: data)
+    }
+
+    private func torrents() throws -> [[String: Any]] {
+        try XCTUnwrap((try api("torrents") as? [String: Any])?["torrents"] as? [[String: Any]])
+    }
+
+    /// The newest one.
+    private func torrent() throws -> [String: Any] { try XCTUnwrap(try torrents().first) }
+
+    private func add(_ name: String) throws {
+        try api("torrents", file: Data(contentsOf: try folder("SHARED").appendingPathComponent("\(name).torrent")))
+    }
+
+    private func slowly() throws { try api("settings", ["downloadLimit": Self.slow]) }
+
+    private func until(_ what: String, _ seconds: TimeInterval, line: UInt = #line, _ wanted: @escaping ([String: Any]) -> Bool) throws {
+        let there = eventually(seconds) { (try? self.torrent()).map(wanted) == true }
+        XCTAssert(there, "\(what): this didn't happen, but \((try? torrent()).map { "\($0)" } ?? "nothing")", line: line)
+    }
+
+    private func eventually(_ seconds: TimeInterval, _ look: () -> Bool) -> Bool {
+        let end = Date().addingTimeInterval(seconds)
+        repeat {
+            if look() { return true }
+            Thread.sleep(forTimeInterval: 0.5)
+        } while Date() < end
+        return false
+    }
+
+    // MARK: - Looking at the disk
+    // Simulated apps live in ordinary folders of the Mac, which tests may read.
+
+    private func folder(_ name: String) throws -> URL { URL(fileURLWithPath: try XCTUnwrap(settings[name], "\(name) isn't set")) }
+
+    private func inside(_ path: String) -> URL { URL(fileURLWithPath: settings["DATA"] ?? "").appendingPathComponent(path) }
+
+    private func exists(_ path: String) -> Bool { FileManager.default.fileExists(atPath: inside(path).path) }
+
+    private func text(at path: String) throws -> String { try String(contentsOf: inside(path), encoding: .utf8) }
+
+    private func shared(_ path: String) throws -> Data { try Data(contentsOf: try folder("SHARED").appendingPathComponent("shared/\(path)")) }
+
+    private func magnet(_ name: String) throws -> String { try String(contentsOf: try folder("SHARED").appendingPathComponent("\(name).magnet"), encoding: .utf8) }
+
+    private func checkContents(_ path: String) throws {
+        XCTAssert(try Data(contentsOf: inside("Documents/\(path)")) == shared(path), "\(path) isn't what was shared")
+    }
+
+    private func checkSizes() throws {
+        let detail = try api("torrents/\(try torrent()["infoHash"] ?? "")") as? [String: Any]
+        for file in try XCTUnwrap(detail?["files"] as? [[String: Any]]) {
+            let path = try XCTUnwrap(file["path"] as? String)
+            let size = try FileManager.default.attributesOfItem(atPath: inside("Documents/\(path)").path)[.size] as? Int
+            XCTAssertEqual(size, file["length"] as? Int, path)
+            note("Downloaded \(path), \(size ?? 0) bytes")
+        }
+    }
+
+    // MARK: - Leaving traces
+
+    private func photo(_ name: String) {
+        guard let folder = settings["RESULTS"] else { return }
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "\(folder)/\(self.name.filter { $0.isLetter }.replacingOccurrences(of: "AppTeststest", with: ""))-\(name).png"))
+    }
+
+    /// Written to notes.txt, which run.sh shows at the end.
+    private func note(_ text: String) {
+        guard let folder = settings["RESULTS"] else { return }
+        let file = URL(fileURLWithPath: "\(folder)/notes.txt")
+        let before = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+        try? (before + text + "\n").write(to: file, atomically: true, encoding: .utf8)
+    }
+}

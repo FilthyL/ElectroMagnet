@@ -1,0 +1,167 @@
+# Builds the iPhone app and tests it in simulators, on every push to the ios-rust branch.
+# It is published as a GitHub release only when the pushed commit changes ios/VERSION.
+name: iPhone app
+
+on:
+  push:
+    branches: [ios-rust]
+
+permissions: {}
+
+concurrency:
+  group: ios-rust
+  cancel-in-progress: ${{ !contains(github.event.head_commit.message, 'Release') }}
+
+jobs:
+  engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      release: ${{ steps.version.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2 # to see what the pushed commit changed
+      - name: Check whether this is a release
+        id: version
+        run: |
+          if git diff --quiet HEAD^ HEAD -- ios/VERSION; then
+            echo "Not a release"
+            exit 0
+          fi
+          version=$(cat ios/VERSION)
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::Use a version like 1.0.0 or 1.0.0-beta.1"
+            exit 1
+          fi
+          echo "release=$version" >> "$GITHUB_OUTPUT"
+      - name: Install Rust
+        run: |
+          rustup toolchain install 1.97.0 --profile minimal --component clippy
+          rustup default 1.97.0
+      - name: Test the engine
+        working-directory: engine
+        run: |
+          cargo clippy --locked --all-targets -- --deny warnings
+          cargo test --locked
+
+  package:
+    runs-on: macos-26-intel # GitHub often has no free ARM Macs. The app itself is still built for ARM.
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install 1.97.0 --profile minimal
+          rustup default 1.97.0
+      - name: Build the app for iPhone
+        run: ios/package.sh "$RUNNER_TEMP/ElectroMagnet.ipa"
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: electromagnet-ios
+          path: ${{ runner.temp }}/ElectroMagnet.ipa
+          if-no-files-found: error
+
+  simulator-app:
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install 1.97.0 --profile minimal --component clippy
+          rustup default 1.97.0
+      - name: Check the engine's iPhone part
+        working-directory: engine
+        run: |
+          rustup target add x86_64-apple-ios
+          cargo clippy --locked --lib --target x86_64-apple-ios -- --deny warnings
+      - name: Build the app for the simulator
+        run: |
+          ios/simulator/build.sh
+          tar -czf "$RUNNER_TEMP/apps.tgz" ios/build/*/Build/Products
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: simulator-apps
+          path: ${{ runner.temp }}/apps.tgz
+          if-no-files-found: error
+
+  phone:
+    needs: simulator-app
+    runs-on: macos-26-intel
+    timeout-minutes: 75
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        tests:
+          - testSearchAndDownload testRulesAboutThePhone testPlaying
+          - testMagnetLink testTorrentFileAndChoosing testBackup
+          - testPausingAndRules testHoldAndDelete testChosenFolder
+          - testBackground testComingBack
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: simulator-apps
+          path: ${{ runner.temp }}
+      - name: Use the app
+        env:
+          TESTS: ${{ matrix.tests }}
+        run: |
+          tar -xzf "$RUNNER_TEMP/apps.tgz"
+          read -ra tests <<< "$TESTS"
+          ios/simulator/run.sh "$RUNNER_TEMP/results" "${tests[@]}"
+      - name: Put small pictures in the log
+        if: always()
+        run: |
+          for photo in "$RUNNER_TEMP"/results/*.png; do
+            [ -f "$photo" ] || continue
+            sips -s format jpeg -s formatOptions 60 -Z 900 "$photo" --out "$RUNNER_TEMP/small.jpg" > /dev/null
+            echo "PICTURE $(basename "$photo" .png) $(base64 < "$RUNNER_TEMP/small.jpg")"
+          done
+
+  # Only this job may write to the repository, and it runs no project code.
+  publish:
+    needs: [engine, package, phone]
+    if: needs.engine.outputs.release != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: electromagnet-ios
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.engine.outputs.release }}
+        run: |
+          file="ElectroMagnet-$VERSION.ipa"
+          mv ElectroMagnet.ipa "$file"
+          sha256sum "$file" | tee "$file.sha256"
+          printf '\nSHA-256 of the file: `%s`\n' "$(cut -d ' ' -f 1 "$file.sha256")" >> .github/release-notes-ios.md
+          gh release create "v$VERSION-ios" "$file" "$file.sha256" --target "$GITHUB_SHA" --prerelease \
+            --title "ElectroMagnet $VERSION for iPhone" --notes-file .github/release-notes-ios.md

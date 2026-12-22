@@ -18,6 +18,7 @@ use hyper::{Method, Request, Response};
 use hyper_util::rt::{TokioIo, TokioTimer};
 use tokio::net::TcpListener;
 use tokio::sync::Semaphore;
+use tokio::task::AbortHandle;
 use url::Url;
 
 use crate::auth::random_text;
@@ -40,6 +41,13 @@ const MAX_ANSWER: usize = 1024 * 1024;
 pub struct Trackers {
     /// Unguessable, so other apps can't send requests through it.
     base: String,
+    task: AbortHandle,
+}
+
+impl Drop for Trackers {
+    fn drop(&mut self) {
+        self.stop();
+    }
 }
 
 impl Trackers {
@@ -47,11 +55,14 @@ impl Trackers {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
         let path = format!("/{}/", random_text(24));
         let base = format!("http://{}{path}", listener.local_addr()?);
-        tokio::spawn(async move {
+        let task = tokio::spawn(async move {
             let limit = Arc::new(Semaphore::new(64));
             loop {
                 let Ok(permit) = limit.clone().acquire_owned().await else { return };
-                let Ok((stream, _)) = listener.accept().await else { continue };
+                let Ok((stream, _)) = listener.accept().await else {
+                    tokio::time::sleep(Duration::from_millis(100)).await; // out of file handles
+                    continue;
+                };
                 let (http, path) = (http.clone(), path.clone());
                 tokio::spawn(async move {
                     let _permit = permit;
@@ -64,7 +75,11 @@ impl Trackers {
                 });
             }
         });
-        Ok(Self { base })
+        Ok(Self { base, task: task.abort_handle() })
+    }
+
+    pub fn stop(&self) {
+        self.task.abort();
     }
 
     /// The address to give the torrent library in place of `tracker`.
