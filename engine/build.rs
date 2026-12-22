@@ -56,7 +56,7 @@ fn read(path: &Path) -> String {
 fn collect_licences() -> String {
     let target = env::var("TARGET").unwrap();
     let run = Command::new(env::var("CARGO").unwrap())
-        .args(["metadata", "--format-version=1", "--locked", "--offline", "--filter-platform", &target])
+        .args(["metadata", "--format-version=1", "--locked", "--filter-platform", &target])
         .output()
         .unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));

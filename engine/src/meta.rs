@@ -86,6 +86,12 @@ impl Meta {
         let small = wrap(&info);
         let parsed = librqbit::torrent_from_bytes(&small).map_err(|_| unreadable())?;
         let hash = hex(&parsed.info_hash.0);
+        // Added up here first, in a way that can't overflow.
+        let description = &parsed.info.data;
+        let lengths = description.files.iter().flatten().map(|f| f.length).chain(description.length);
+        if lengths.map(u128::from).sum::<u128>() > MAX_LENGTH.into() {
+            return Err(bad("This torrent reports an impossible size."));
+        }
         let valid = librqbit::CloneToOwned::clone_to_owned(&parsed.info.data, Some(&small)).validate().map_err(|e| match e {
             librqbit_core::Error::BadTorrentPathTraversal | librqbit_core::Error::BadTorrentSeparatorInName => {
                 bad("This torrent tries to write files outside the downloads folder, so it was blocked.")
@@ -210,7 +216,8 @@ fn skip(bytes: &[u8], mut at: usize) -> Option<usize> {
                 depth -= 1;
                 at += 1;
             }
-            b'i' => at += bytes[at..].iter().take(24).position(|b| *b == b'e')? + 1,
+            // 18 digits always fit; larger numbers could overflow further on.
+            b'i' => at += bytes[at..].iter().take(20).position(|b| *b == b'e')? + 1,
             b'0'..=b'9' => at = string(bytes, at)?.1,
             _ => return None,
         }

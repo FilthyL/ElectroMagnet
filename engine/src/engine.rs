@@ -360,6 +360,7 @@ impl Engine {
                         });
                         return Ok(());
                     }
+                    Err(e) if e.is_panic() => anyhow::bail!("failed while looking it up"),
                     Err(_) => return Ok(()), // stopped
                 };
                 peers.extend(seen);
