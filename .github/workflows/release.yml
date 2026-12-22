@@ -1,0 +1,127 @@
+# Builds the Android app, tests it and publishes it as a GitHub release.
+# It only runs when someone presses "Run workflow" in the Actions tab.
+name: Release Android app
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version, for example 1.0.0-beta.1
+        required: true
+        default: 1.0.0-beta.1
+      prerelease:
+        description: Mark as a beta (pre-release)
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency: release
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Check the version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::Use a version like 1.0.0 or 1.0.0-beta.1"
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - run: npm ci
+      - run: npm test
+
+      - name: Install the Android tools
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          (yes || true) | "$sdkmanager" --licenses > /dev/null
+          "$sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" > /dev/null
+
+      - name: Test the app
+        working-directory: android
+        run: ./gradlew --console=plain testReleaseUnitTest lintRelease
+
+      # Optional. Without these secrets every build gets a new temporary key,
+      # and Android asks for the old version to be uninstalled before updating.
+      - name: Use the signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::warning::No signing key is set up, so this build uses a temporary one."
+            exit 0
+          fi
+          umask 077
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          {
+            printf 'storeFile=%s\n' "$RUNNER_TEMP/release.jks"
+            printf 'storePassword=%s\n' "$KEYSTORE_PASSWORD"
+            printf 'keyAlias=%s\n' "$KEY_ALIAS"
+            printf 'keyPassword=%s\n' "$KEY_PASSWORD"
+          } > android/keystore.properties
+
+      - name: Build the app
+        working-directory: android
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          ./gradlew --console=plain assembleRelease -PversionName="$VERSION" -PversionCode="$((GITHUB_RUN_NUMBER + 10))"
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/electromagnet.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$RUNNER_TEMP/electromagnet.apk"
+
+      - name: Remove the signing key
+        if: always()
+        run: rm -f android/keystore.properties "$RUNNER_TEMP/release.jks"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: electromagnet
+          path: ${{ runner.temp }}/electromagnet.apk
+          if-no-files-found: error
+
+  # Only this job may write to the repository, and it runs no project code.
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: electromagnet
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          sha256sum electromagnet.apk
+          gh release create "v$VERSION" electromagnet.apk --target "$GITHUB_SHA" \
+            --title "Electromagnet $VERSION" --notes-file .github/release-notes.md --prerelease="$PRERELEASE"
