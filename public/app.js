@@ -1,4 +1,4 @@
-// appleechers web app. No frameworks, no third-party code.
+// Electromagnet web app. No frameworks, no third-party code.
 // Rule for this file: text that came from a torrent (names, file names, errors)
 // is only ever put on the page with textContent, never as HTML.
 'use strict'
@@ -13,6 +13,7 @@
     settings: [['s', 'M4 8h9M19 8h1M4 16h1M11 16h9'], ['s', 'M16 5.6a2.4 2.4 0 1 1 0 4.8 2.4 2.4 0 0 1 0-4.8zM8 13.6a2.4 2.4 0 1 1 0 4.8 2.4 2.4 0 0 1 0-4.8z']],
     plus: [['s', 'M12 5v14M5 12h14']],
 search: [['s', 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5L20 20']],
+    link: [['s', 'M10 14a4 4 0 0 0 5.7 0l3.3-3.3a4 4 0 0 0-5.7-5.7L12 6.3M14 10a4 4 0 0 0-5.7 0L5 13.3a4 4 0 0 0 5.7 5.7l1.3-1.3']],
     check: [['s', 'M5 12.5l4.5 4.5L19 7.5']],
     close: [['s', 'M6.5 6.5l11 11M17.5 6.5l-11 11']],
     chevron: [['s', 'M9 5.5l6.5 6.5L9 18.5']],
@@ -122,7 +123,7 @@ search: [['s', 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5L20 20']
   }
   async function api (path, { method = 'GET', json, body, headers = {} } = {}) {
     const opts = { method, credentials: 'same-origin', headers: { ...headers } }
-    if (method !== 'GET') opts.headers['X-Appleechers'] = '1'
+    if (method !== 'GET') opts.headers['X-Electromagnet'] = '1'
     if (json !== undefined) {
       opts.headers['Content-Type'] = 'application/json'
       opts.body = JSON.stringify(json)
@@ -133,7 +134,7 @@ search: [['s', 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5L20 20']
     try {
       res = await fetch(path, opts)
     } catch {
-      throw new ApiError('Can’t reach your computer. Is appleechers still running?', 0)
+      throw new ApiError('Can’t reach your computer. Is Electromagnet still running?', 0)
     }
     let data = null
     try { data = await res.json() } catch {}
@@ -175,10 +176,13 @@ search: [['s', 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5L20 20']
     if (!openSheetEl) return
     openSheetEl.hidden = true
     if (openSheetEl.id === 'sheet-detail') detailHash = null
+    // Sources belong to the add sheet, so closing them goes back there.
+    const back = !silent && openSheetEl.id === 'sheet-sources'
     openSheetEl = null
     $('#scrim').hidden = true
     document.body.classList.remove('locked')
-    if (!silent && lastFocus && lastFocus.focus) lastFocus.focus({ preventScroll: true })
+    if (back) openSheet('sheet-add')
+    else if (!silent && lastFocus && lastFocus.focus) lastFocus.focus({ preventScroll: true })
   }
   $('#scrim').addEventListener('click', () => closeSheet())
   document.addEventListener('keydown', e => {
@@ -482,6 +486,7 @@ search: [['s', 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5L20 20']
     $('#add-file-label').textContent = file ? file.name : 'Choose a .torrent file'
     $('#file-pick').classList.toggle('has-file', Boolean(file))
     $('#file-pick').hidden = !file && text !== ''
+    $('#open-sources').hidden = ready || text !== ''
     $('#add-submit').hidden = !ready
     $('#kinds').hidden = ready
     $('#search-note').hidden = ready
@@ -511,7 +516,7 @@ search: [['s', 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5L20 20']
       const { results } = await api(`/api/search?${new URLSearchParams({ q: text, kind })}`)
       if (run !== searchRun) return
       $('#results').replaceChildren(...results.map(resultRow))
-      note.textContent = results.length ? 'From the Internet Archive' : 'Nothing found. Try fewer or different words.'
+      note.textContent = results.length ? results.some(r => r.source) ? 'From the Internet Archive and your sources' : 'From the Internet Archive' : 'Nothing found. Try fewer or different words.'
     } catch (e) {
       if (run !== searchRun) return
       shownSearch = ''
@@ -529,13 +534,15 @@ search: [['s', 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5L20 20']
     const cover = h('div', { class: 'cover c4', 'aria-hidden': 'true' }, icon(type))
     const img = h('img', { alt: '', loading: 'lazy', decoding: 'async' })
     img.addEventListener('error', () => img.remove())
-    img.src = resultCoverUrl(r)
-    cover.append(img)
+    if (!r.source) {
+      img.src = resultCoverUrl(r)
+      cover.append(img)
+    }
     const button = h('button', { class: 'row-toggle result-add', type: 'button', 'aria-label': `Download ${r.title}` }, h('span', {}, icon('plus')))
     button.addEventListener('click', async () => {
       button.disabled = true
       try {
-        const added = await api('/api/search', { method: 'POST', json: { id: r.id, title: r.title } })
+        const added = await api('/api/search', { method: 'POST', json: { id: r.id, title: r.title, source: r.source } })
         toast(`Added ${parseName(added.name).title}`)
         refresh()
       } catch (e) {
@@ -553,9 +560,59 @@ search: [['s', 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5L20 20']
       h('div', { class: 'row-main' }, cover,
         h('div', { class: 'row-text' },
           h('div', { class: 'row-title', text: r.title }),
-          h('div', { class: 'row-note', text: join(r.year, r.size ? bytes(r.size) : null, r.downloads ? `${compact(r.downloads)} downloads` : null) }))),
+          h('div', { class: 'row-note', text: join(r.sourceName, r.year, r.size ? bytes(r.size) : null, r.downloads ? `${compact(r.downloads)} downloads` : null) }))),
       button)
   }
+
+  // ---------- sources ----------
+  function sourceRow (name, note, onRemove) {
+    return h('li', { class: 'file' },
+      h('div', { class: 'file-info' }, h('div', { class: 'file-name', text: name }), h('div', { class: 'file-meta', text: note })),
+      onRemove && h('button', { class: 'file-button', type: 'button', 'aria-label': `Remove ${name}`, onclick: onRemove }, icon('close')))
+  }
+  async function showSources () {
+    try {
+      const { sources } = await api('/api/sources')
+      $('#source-list').replaceChildren(
+        sourceRow('Internet Archive', 'Built in'),
+        ...sources.map(s => sourceRow(s.name, s.host, async () => {
+          try {
+            await api(`/api/sources/${s.id}`, { method: 'DELETE' })
+            shownSearch = ''
+          } catch (e) {
+            if (e.status !== 401) toast(e.message, 'err')
+          }
+          showSources()
+        })))
+    } catch (e) {
+      if (e.status !== 401) toast(e.message, 'err')
+    }
+  }
+  $('#open-sources').addEventListener('click', () => {
+    $('#source-error').textContent = ''
+    openSheet('sheet-sources')
+    showSources()
+  })
+  $('#source-form').addEventListener('submit', async e => {
+    e.preventDefault()
+    const button = $('#source-submit')
+    const error = $('#source-error')
+    error.textContent = ''
+    button.disabled = true
+    button.textContent = 'Checking…'
+    try {
+      const added = await api('/api/sources', { method: 'POST', json: { url: $('#source-url').value } })
+      $('#source-form').reset()
+      shownSearch = ''
+      toast(`Added ${added.name}`)
+      showSources()
+    } catch (e2) {
+      if (e2.status !== 401) error.textContent = e2.message
+    } finally {
+      button.disabled = false
+      button.textContent = 'Add source'
+    }
+  })
 
   $('#kinds').addEventListener('click', e => {
     const chosen = e.target.closest('[data-kind]')
@@ -943,7 +1000,7 @@ search: [['s', 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5L20 20']
   window.addEventListener('hashchange', readHash)
 
   // A .torrent file opened on an Android phone arrives this way.
-  window.addEventListener('appleechers:torrent', e => {
+  window.addEventListener('electromagnet:torrent', e => {
     try {
       const data = Uint8Array.from(atob(e.detail.data), c => c.charCodeAt(0))
       offerAdd({ file: new File([data], String(e.detail.name).slice(0, 200), { type: 'application/x-bittorrent' }) })

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// appleechers — run this on your computer, open it on your phone.
+// Electromagnet — run this on your computer, open it on your phone.
 
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -14,7 +14,8 @@ import { Engine } from './engine.js'
 import { installEgressGuard } from './egress.js'
 import { Auth, SECURITY_HEADERS, hostAllowed, sameOriginWrite } from './security.js'
 import { InputError, MAX_TORRENT_BYTES } from './sanitize.js'
-import { ArchiveSearch } from './search.js'
+import { ArchiveSearch, exactFirst, searchWords } from './search.js'
+import { Sources } from './sources.js'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const PUBLIC_DIR = path.join(ROOT, 'public')
@@ -62,9 +63,9 @@ function loadConfig (env = process.env) {
     tlsKey: env.TLS_KEY || null,
     trustProxy: env.TRUST_PROXY === '1',
     natTraversal: env.NAT_TRAVERSAL === '1',
-    offline: env.APPLEECHERS_OFFLINE === '1',
+    offline: env.ELECTROMAGNET_OFFLINE === '1',
     extraHosts,
-    quiet: env.APPLEECHERS_QUIET === '1'
+    quiet: env.ELECTROMAGNET_QUIET === '1'
   }
 }
 
@@ -102,6 +103,8 @@ export async function createApp (config = loadConfig()) {
   await engine.init()
   const staticFiles = loadStatic()
   const archive = new ArchiveSearch({ fetch: config.fetch }) // config.fetch is only set by tests
+  const sources = new Sources({ dataDir: config.dataDir, fetch: config.fetch, log })
+  await sources.init()
 
   const isSecure = req => Boolean(req.socket.encrypted) ||
     (config.trustProxy && req.headers['x-forwarded-proto'] === 'https')
@@ -269,10 +272,20 @@ export async function createApp (config = loadConfig()) {
 
     if (pathname === '/api/search') {
       if (method === 'GET') {
-        return send(res, 200, { results: await archive.search(query.get('q'), query.get('kind') || 'all') })
+        const kind = query.get('kind') || 'all'
+        const words = searchWords(query.get('q'))
+        // Feeds don't say what kind of thing they list, so they only join "All".
+        const [found, extra] = await Promise.allSettled([archive.search(query.get('q'), kind), kind === 'all' && words.length ? sources.search(words) : []])
+        const results = [...(extra.value || []), ...(found.value || [])]
+        if (found.status === 'rejected' && results.length === 0) throw found.reason
+        return send(res, 200, { results: exactFirst(results, words) })
       }
       if (method === 'POST') {
-        const { id, title } = await readJson(req)
+        const { id, title, source } = await readJson(req)
+        if (source) {
+          const item = await sources.open(source, id)
+          return send(res, 201, item.magnet ? await engine.addMagnet(item.magnet) : await engine.addTorrentFile(item.bytes, item.title))
+        }
         return send(res, 201, await engine.addTorrentFile(await archive.torrent(id), title))
       }
     }
@@ -283,6 +296,16 @@ export async function createApp (config = loadConfig()) {
         'Cache-Control': 'private, max-age=86400',
         'Content-Security-Policy': "default-src 'none'; sandbox"
       })
+    }
+
+    if (pathname === '/api/sources') {
+      if (method === 'GET') return send(res, 200, { sources: sources.list() })
+      if (method === 'POST') return send(res, 201, await sources.add((await readJson(req)).url))
+    }
+    const src = /^\/api\/sources\/([a-f0-9]{24})$/.exec(pathname)
+    if (src && method === 'DELETE') {
+      await sources.remove(src[1])
+      return send(res, 200, { ok: true })
     }
 
     if (pathname === '/api/torrents') {
@@ -380,7 +403,7 @@ async function main () {
     const ips = config.host === '0.0.0.0' ? lanAddresses() : [config.host]
     const first = ips[0] || 'localhost'
     const pairUrl = `${scheme}://${first}:${config.port}/#key=${app.auth.token}`
-    console.log('\n  🍏  appleechers is running\n')
+    console.log('\n  🧲  Electromagnet is running\n')
     console.log(`  On this computer:  ${scheme}://localhost:${config.port}`)
     for (const ip of ips) console.log(`  On your phone:     ${scheme}://${ip}:${config.port}`)
     console.log(`\n  Access key:        ${app.auth.token}`)

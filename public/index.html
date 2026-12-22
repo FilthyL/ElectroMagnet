@@ -3,15 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>appleechers</title>
-  <meta name="description" content="A torrent client for your iPhone.">
-  <meta name="theme-color" content="#ffd426" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+  <title>Electromagnet</title>
+  <meta name="description" content="A torrent client for your phone.">
+  <meta name="theme-color" content="#f7f6f3" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0c0c0d" media="(prefers-color-scheme: dark)">
   <meta name="color-scheme" content="light dark">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <meta name="apple-mobile-web-app-title" content="appleechers">
+  <meta name="apple-mobile-web-app-title" content="Electromagnet">
   <meta name="format-detection" content="telephone=no">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
@@ -87,10 +87,30 @@
         <span id="add-file-label">Choose a .torrent file</span>
         <span data-icon="chevron" aria-hidden="true"></span>
       </label>
+      <button id="open-sources" class="line" type="button"><span>Search sources</span><span data-icon="chevron" aria-hidden="true"></span></button>
       <input id="add-file" class="sr-only" type="file" accept=".torrent,application/x-bittorrent">
     </form>
     <ul id="results"></ul>
     <p id="search-note" class="soft search-note" role="status">Search free films, music, books and software from the Internet Archive.</p>
+  </section>
+
+  <section id="sheet-sources" class="sheet sheet-tall" role="dialog" aria-modal="true" aria-labelledby="sources-title" hidden>
+    <header class="sheet-bar">
+      <h2 id="sources-title">Sources</h2>
+      <button class="round" type="button" aria-label="Close" data-close data-icon="close"></button>
+    </header>
+    <form id="source-form" autocomplete="off" novalidate>
+      <label class="sr-only" for="source-url">Link to a site or torrent feed</label>
+      <div class="paste">
+        <span data-icon="link"></span>
+        <input id="source-url" type="url" inputmode="url" enterkeyhint="done" placeholder="Paste a site or feed link"
+               autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="2000">
+      </div>
+      <p id="source-error" class="form-error" role="alert"></p>
+      <button id="source-submit" class="primary" type="submit">Add source</button>
+    </form>
+    <ul id="source-list" class="source-list"></ul>
+    <p class="soft search-note">Works with sites that publish a torrent RSS feed. Only add sources that share things legally.</p>
   </section>
 
   <section id="sheet-detail" class="sheet sheet-tall" role="dialog" aria-modal="true" aria-labelledby="detail-name" hidden>

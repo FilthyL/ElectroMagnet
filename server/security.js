@@ -222,7 +222,7 @@ export function hostAllowed (hostHeader, extraHosts = []) {
  * approve) and, when the browser sends an Origin, it must be ours.
  */
 export function sameOriginWrite (req) {
-  if (req.headers['x-appleechers'] !== '1') return false
+  if (req.headers['x-electromagnet'] !== '1') return false
   const origin = req.headers.origin
   if (origin === undefined) return true
   try {

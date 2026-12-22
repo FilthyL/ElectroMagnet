@@ -6,14 +6,14 @@
     android:background="@color/canvas"
     android:orientation="vertical">
 
-    <View android:id="@+id/top_strip" android:layout_width="match_parent" android:layout_height="0dp" android:background="@color/hero" />
+    <View android:id="@+id/top_strip" android:layout_width="match_parent" android:layout_height="0dp" android:background="@color/canvas" />
 
     <FrameLayout android:id="@+id/content" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
 
         <WebView android:id="@+id/web" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone" />
 
         <ScrollView android:id="@+id/connect" android:layout_width="match_parent" android:layout_height="match_parent"
-            android:background="@color/yellow" android:fillViewport="true">
+            android:background="@color/canvas" android:fillViewport="true">
 
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="24dp">
 
@@ -33,14 +33,14 @@
                 <EditText android:id="@+id/address" android:layout_width="match_parent" android:layout_height="58dp" android:layout_marginTop="24dp"
                     android:autofillHints="" android:background="@drawable/field" android:hint="@string/connect_hint" android:imeOptions="actionGo"
                     android:inputType="textUri" android:paddingHorizontal="22dp" android:singleLine="true"
-                    android:textColor="@color/ink" android:textColorHint="#9E111111" android:textSize="17sp" />
+                    android:textColor="@color/ink" android:textColorHint="@color/soft" android:textSize="17sp" />
 
                 <TextView android:id="@+id/error" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginVertical="10dp"
-                    android:accessibilityLiveRegion="polite" android:minHeight="20dp" android:textColor="#8F0010" android:textSize="15sp" android:textStyle="bold" />
+                    android:accessibilityLiveRegion="polite" android:minHeight="20dp" android:textColor="@color/danger" android:textSize="15sp" android:textStyle="bold" />
 
                 <Button android:id="@+id/go" android:layout_width="match_parent" android:layout_height="58dp" android:background="@drawable/button"
                     android:stateListAnimator="@null" android:text="@string/connect_button" android:textAllCaps="false"
-                    android:textColor="#FFFFFF" android:textSize="17sp" android:textStyle="bold" />
+                    android:textColor="@color/on_ink" android:textSize="17sp" android:textStyle="bold" />
             </LinearLayout>
         </ScrollView>
     </FrameLayout>

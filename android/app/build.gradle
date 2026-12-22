@@ -12,11 +12,11 @@ def key = new Properties()
 if (keyFile.exists()) keyFile.withInputStream { key.load(it) }
 
 android {
-    namespace 'app.appleechers'
+    namespace 'app.electromagnet'
     compileSdk 35
 
     defaultConfig {
-        applicationId 'app.appleechers'
+        applicationId 'app.electromagnet'
         minSdk 29
         targetSdk 35
         versionCode 1

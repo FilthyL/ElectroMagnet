@@ -1,4 +1,4 @@
-package app.appleechers;
+package app.electromagnet;
 
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -6,7 +6,7 @@ import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** The address of the computer running appleechers, checked before it is used. */
+/** The address of the computer running Electromagnet, checked before it is used. */
 final class ServerAddress {
     static final int DEFAULT_PORT = 8787;
 

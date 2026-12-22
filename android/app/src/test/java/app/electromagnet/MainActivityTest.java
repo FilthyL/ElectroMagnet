@@ -1,4 +1,4 @@
-package app.appleechers;
+package app.electromagnet;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -90,7 +90,7 @@ public class MainActivityTest {
         WebView web = a.findViewById(R.id.web);
         finishLoading(web);
         String script = shadowOf(web).getLastEvaluatedJavascript();
-        assertTrue(script, script.contains("appleechers:torrent") && script.contains("ZDQ6aW5mb2U="));
+        assertTrue(script, script.contains("electromagnet:torrent") && script.contains("ZDQ6aW5mb2U="));
     }
 
     @Test

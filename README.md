@@ -1,7 +1,8 @@
-# appleechers
+<p align="center"><img src="public/icons/icon.svg" width="112" alt="Electromagnet logo"></p>
+<h1 align="center">Electromagnet</h1>
+<p align="center">A torrent client that runs on your computer, with your iPhone or Android phone as the remote.</p>
 
-A good-looking torrent client you run on your computer and control from your iPhone or Android phone.
-Signal yellow on black or white, following your phone's light and dark mode. Messy names like `Some.Film.1968.1080p-GRP` are shown as clean titles, and each torrent has a live map of the pieces that have arrived.
+It follows your phone's light and dark mode. Messy names like `Some.Film.1968.1080p-GRP` are shown as clean titles, and each torrent has a live map of the pieces that have arrived.
 
 ![Screens, shown with sample torrents](docs/screens.png)
 
@@ -15,6 +16,9 @@ You can search for torrents, add magnet links or `.torrent` files, pause, resume
 
 Tap **Search or add a torrent** and type. Results come from the [Internet Archive](https://archive.org): free films, music, books and software, nearly all available as torrents.
 Your computer does the searching, so your phone never contacts other sites. Archive torrents include every format of an item, so they can be large.
+
+**Add your own sources.** In the add screen, tap **Search sources** and paste a link to a site. If the site publishes a torrent RSS or Atom feed, the app finds it, and its torrents show up in your searches.
+It searches what's in the feed, which on most sites is the newest items rather than the whole catalogue. Sites without a feed can't be added.
 
 ## Try it on your iPhone
 
@@ -47,7 +51,7 @@ To build it, open the `android` folder in Android Studio, or, with the Android S
 
 The app is written to `android/app/build/outputs/apk/release/app-release.apk`. Copy it to your phone and open it to install. Android will ask you to allow installing from that app.
 
-1. Start appleechers on your computer (`npm start`) and put the phone on the same Wi-Fi.
+1. Start Electromagnet on your computer (`npm start`) and put the phone on the same Wi-Fi.
 2. Open the app and type the "On your phone" address from the terminal, for example `192.168.1.20:8787`.
 3. Enter the access key, or a pairing code.
 
@@ -83,7 +87,8 @@ These are the protections built in. `npm test` covers most of them.
   - Tracker and web seed requests over HTTP are checked against private IP ranges, including after DNS lookups and redirects, so a torrent can't use them to probe your router or other devices. UDP and WebSocket trackers are only checked by address, not after the DNS lookup.
   - Peer addresses hard-coded into magnet links are ignored.
   - Uploads are limited in size, file count and piece size.
-- **Search.** The server only ever contacts `https://archive.org` and its subdomains, refuses redirects anywhere else, limits how much it reads, and strips anything typed down to plain words. Pictures are checked by their contents.
+- **Search.** Built-in search only contacts `https://archive.org` and its subdomains, refuses redirects anywhere else, limits how much it reads, and strips anything typed down to plain words. Pictures are checked by their contents.
+- **Your own sources.** Only public `https` addresses are contacted, and redirects are held to the same rule. Feeds are read without an XML parser, so there are no entities or includes to abuse, and they are limited in size. The link is stored on your computer and never sent back to the phone, in case it contains a personal key.
 - **Android app.** The page gets no access to the phone, and the app won't open any address but your computer's. Plain `http` is refused for anything outside your local or private network. Links from other apps only fill in the add screen; nothing downloads until you confirm.
 - **Dependencies.** `npm audit` flags the `ip` package, but only the tracker *server* code uses it, and this app never runs that code.
 

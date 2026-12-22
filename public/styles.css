@@ -1,24 +1,19 @@
-/* appleechers
-   Neutral canvas, one yellow, large type. The piece map is the signature:
+/* Electromagnet
+   Quiet neutrals, one muted accent, large type. The piece map is the signature:
    you watch a torrent fill in, block by block. Glass is only used for the add bar that floats over the content. */
 
 :root {
   color-scheme: light dark;
-  --yellow: #ffd426;
-  --on-yellow: #111;
-  --bg: #fff;
-  --hero: var(--yellow);
-  --hero-ink: #111;
-  --hero-soft: rgb(17 17 17 / .64);
-  --bars: #111;
-  --hero-button: rgb(17 17 17 / .1);
-  --ink: #111;
-  --soft: #6b6b70;
+  --bg: #f7f6f3;
+  --ink: #161616;
+  --soft: #6d6b67;
   --line: rgb(0 0 0 / .1);
-  --fill: #f1f1f3;
-  --track: #e4e4e7;
-  --meter: #111;
-  --sheet: #fff;
+  --fill: #eceae5;
+  --track: #dedbd5;
+  --sheet: #fdfcfa;
+  --button: #161616;
+  --on-button: #fff;
+  --accent: #a3623c;
   --danger: #d0021b;
   --glass: rgb(255 255 255 / .62);
   --glass-edge: rgb(255 255 255 / .9);
@@ -30,19 +25,16 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #000;
-    --hero: #000;
-    --hero-ink: #fff;
-    --hero-soft: #98989f;
-    --bars: var(--yellow);
-    --hero-button: #1f1f22;
-    --ink: #fff;
-    --soft: #98989f;
-    --line: rgb(255 255 255 / .13);
-    --fill: #29292c;
-    --track: #333337;
-    --meter: var(--yellow);
-    --sheet: #161618;
+    --bg: #0c0c0d;
+    --ink: #f4f3f0;
+    --soft: #98969a;
+    --line: rgb(255 255 255 / .12);
+    --fill: #252527;
+    --track: #303033;
+    --sheet: #161617;
+    --button: #f4f3f0;
+    --on-button: #161616;
+    --accent: #cf9672;
     --danger: #ff5a50;
     --glass: rgb(50 50 54 / .58);
     --glass-edge: rgb(255 255 255 / .2);
@@ -77,11 +69,9 @@ button { background: none; border: 0; cursor: pointer; touch-action: manipulatio
 
 .hero {
   position: relative;
-  background: var(--hero);
-  color: var(--hero-ink);
-  padding: calc(var(--safe-top) + 20px) var(--gutter) 0;
+    padding: calc(var(--safe-top) + 20px) var(--gutter) 0;
 }
-.hero .round { position: absolute; right: var(--gutter); top: calc(var(--safe-top) + 14px); background: var(--hero-button); color: var(--hero-ink); }
+.hero .round { position: absolute; right: var(--gutter); top: calc(var(--safe-top) + 14px); }
 .hero-label { font-weight: 600; padding-right: 60px; min-height: 23px; }
 .hero-value {
   font-family: -apple-system, BlinkMacSystemFont, "Inter Display", "Inter", system-ui, sans-serif;
@@ -92,13 +82,13 @@ button { background: none; border: 0; cursor: pointer; touch-action: manipulatio
   margin: 20px 0 10px -4px;
   font-variant-numeric: tabular-nums;
 }
-.hero-arrow { display: inline-block; margin-right: .06em; color: var(--bars); }
+.hero-arrow { display: inline-block; margin-right: .06em; color: var(--accent); }
 .hero-arrow .ic { width: .56em; height: .56em; stroke-width: 3; }
 .hero-unit { font-size: 26px; font-weight: 600; letter-spacing: -.02em; margin-left: 8px; }
-.hero-sub { color: var(--hero-soft); font-weight: 500; }
+.hero-sub { color: var(--soft); font-weight: 500; }
 .graph { display: block; width: calc(100% + 2 * var(--gutter)); height: 88px; margin: 24px calc(-1 * var(--gutter)) 0; }
-.graph-line { stroke: var(--bars); stroke-width: 2.5; stroke-linejoin: round; fill: none; }
-.graph-area { fill: var(--bars); opacity: .16; }
+.graph-line { stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; fill: none; }
+.graph-area { fill: var(--accent); opacity: .16; }
 .hero { padding-bottom: 24px; }
 .hero.is-calm .graph { display: none; }
 .hero.is-calm .hero-value { font-size: clamp(48px, 14vw, 64px); letter-spacing: -.045em; line-height: 1; margin-left: -2px; }
@@ -130,20 +120,20 @@ button { background: none; border: 0; cursor: pointer; touch-action: manipulatio
 
 /* piece map: one block per part of the torrent, filled as it arrives */
 .strip { display: block; width: 100%; height: 9px; margin: 8px 0 6px; }
-.strip-have { fill: var(--meter); }
+.strip-have { fill: var(--accent); }
 .strip-rest { fill: var(--track); }
 .s-paused .strip-have { fill: var(--soft); }
 .pieces { display: grid; grid-template-columns: repeat(28, 1fr); gap: 2px; margin: 14px 0 12px; }
 .pieces i { aspect-ratio: 1; border-radius: 2px; background: var(--track); }
-.pieces .p1 { background: color-mix(in srgb, var(--meter) 9%, var(--track)); }
-.pieces .p2 { background: color-mix(in srgb, var(--meter) 12%, var(--track)); }
-.pieces .p3 { background: color-mix(in srgb, var(--meter) 18%, var(--track)); }
-.pieces .p4 { background: color-mix(in srgb, var(--meter) 25%, var(--track)); }
-.pieces .p5 { background: color-mix(in srgb, var(--meter) 35%, var(--track)); }
-.pieces .p6 { background: color-mix(in srgb, var(--meter) 47%, var(--track)); }
-.pieces .p7 { background: color-mix(in srgb, var(--meter) 61%, var(--track)); }
-.pieces .p8 { background: color-mix(in srgb, var(--meter) 78%, var(--track)); }
-.pieces .p9 { background: var(--meter); }
+.pieces .p1 { background: color-mix(in srgb, var(--accent) 9%, var(--track)); }
+.pieces .p2 { background: color-mix(in srgb, var(--accent) 12%, var(--track)); }
+.pieces .p3 { background: color-mix(in srgb, var(--accent) 18%, var(--track)); }
+.pieces .p4 { background: color-mix(in srgb, var(--accent) 25%, var(--track)); }
+.pieces .p5 { background: color-mix(in srgb, var(--accent) 35%, var(--track)); }
+.pieces .p6 { background: color-mix(in srgb, var(--accent) 47%, var(--track)); }
+.pieces .p7 { background: color-mix(in srgb, var(--accent) 61%, var(--track)); }
+.pieces .p8 { background: color-mix(in srgb, var(--accent) 78%, var(--track)); }
+.pieces .p9 { background: var(--accent); }
 
 /* artwork: the torrent's own picture, or a typeset cover */
 .cover {
@@ -184,7 +174,7 @@ button { background: none; border: 0; cursor: pointer; touch-action: manipulatio
 }
 .add-label { display: flex; align-items: center; gap: 12px; }
 .add-label .ic { font-size: 22px; stroke-width: 2; }
-.add-plus { width: 44px; height: 44px; border-radius: 50%; background: var(--yellow); color: var(--on-yellow); display: grid; place-items: center; font-size: 22px; }
+.add-plus { width: 44px; height: 44px; border-radius: 50%; background: var(--button); color: var(--on-button); display: grid; place-items: center; font-size: 22px; }
 
 /* ---------- sheets ---------- */
 .scrim { position: fixed; inset: 0; z-index: 10; background: rgb(0 0 0 / .5); animation: fade .2s; }
@@ -211,7 +201,7 @@ button { background: none; border: 0; cursor: pointer; touch-action: manipulatio
   font-weight: 600;
   display: flex; align-items: center; justify-content: center; gap: 9px;
 }
-.primary { background: var(--yellow); color: var(--on-yellow); }
+.primary { background: var(--button); color: var(--on-button); }
 .secondary { background: var(--fill); }
 .primary:disabled { opacity: .45; }
 .primary .ic, .secondary .ic { font-size: 18px; }
@@ -240,12 +230,15 @@ button:active { opacity: .7; }
 .kinds { display: flex; gap: 8px; margin: 12px calc(-1 * var(--gutter)) 0; padding: 0 var(--gutter); overflow-x: auto; scrollbar-width: none; }
 .kinds::-webkit-scrollbar { display: none; }
 .kinds button { flex: none; min-height: 44px; padding: 0 4px; font-size: 16px; font-weight: 600; color: var(--soft); margin-right: 12px; }
-.kinds [aria-pressed="true"] { color: var(--ink); box-shadow: inset 0 -3px 0 var(--yellow); }
+.kinds [aria-pressed="true"] { color: var(--ink); box-shadow: inset 0 -3px 0 var(--accent); }
 #add-form .form-error { margin: 6px 0; min-height: 0; }
 #add-form .primary { margin-top: 10px; }
 #results.is-loading { opacity: .4; }
-.result-add span { background: var(--yellow); color: var(--on-yellow); font-size: 17px; }
+.result-add span { background: var(--button); color: var(--on-button); font-size: 17px; }
 .result-add:disabled span { background: var(--fill); color: var(--ink); }
+.source-list { margin-top: 18px; }
+#source-form .form-error { margin: 8px 4px; min-height: 0; }
+#source-form .primary { margin-top: 10px; }
 .search-note { padding: 18px 0; }
 .file-pick { margin-top: 4px; }
 .file-pick.has-file { font-weight: 600; }
@@ -295,18 +288,15 @@ input::placeholder { color: var(--soft); opacity: 1; }
 /* ---------- sign in ---------- */
 .login {
   min-height: 100dvh; display: flex; flex-direction: column; justify-content: space-between;
-  background: var(--yellow); color: #111;
   padding: calc(var(--safe-top) + 36px) 24px calc(var(--safe-bottom) + 28px);
 }
 .login-mark { display: block; }
 .login-form { width: 100%; max-width: 480px; margin: 48px auto 0; }
 .login h1 { font-size: clamp(44px, 13vw, 60px); font-weight: 700; line-height: .98; letter-spacing: -.05em; text-wrap: balance; }
 .login p { margin: 18px 0 26px; max-width: 34ch; }
-.login input { width: 100%; height: 58px; padding: 0 22px; border: 0; border-radius: 29px; background: rgb(17 17 17 / .1); color: #111; }
-.login input::placeholder { color: rgb(17 17 17 / .62); }
-.login :focus-visible { outline-color: #111; }
-.login .form-error { color: #8f0010; font-weight: 600; margin: 10px 0; }
-.login button { background: #111; color: #fff; min-height: 58px; border-radius: 29px; }
+.login input { width: 100%; height: 58px; padding: 0 22px; border: 0; border-radius: 29px; background: var(--fill); }
+.login .form-error { font-weight: 600; margin: 10px 0; }
+.login button { background: var(--button); color: var(--on-button); min-height: 58px; border-radius: 29px; }
 
 /* ---------- viewer, toasts ---------- */
 .viewer { position: fixed; inset: 0; z-index: 20; background: #000; color: #fff; display: grid; place-items: center; }

@@ -47,7 +47,7 @@ export class ArchiveSearch {
     try {
       for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
         if (!isArchiveUrl(url)) throw new Error(`refused to follow a link to ${url.hostname}`)
-        const res = await this.fetch(url.href, { redirect: 'manual', signal, headers: { 'User-Agent': 'appleechers' } })
+        const res = await this.fetch(url.href, { redirect: 'manual', signal, headers: { 'User-Agent': 'electromagnet' } })
         if (res.status >= 300 && res.status < 400 && res.headers.get('location')) {
           await res.body?.cancel()
           url = new URL(res.headers.get('location'), url)
@@ -130,7 +130,7 @@ export class ArchiveSearch {
 }
 
 /** Exact titles first, then the rest by popularity. */
-function exactFirst (results, words) {
+export function exactFirst (results, words) {
   const wanted = words.join(' ')
   const bare = w => w.replace(/^(the|a|an) /, '')
   const distance = r => {

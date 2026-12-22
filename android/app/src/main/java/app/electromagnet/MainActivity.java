@@ -1,4 +1,4 @@
-package app.appleechers;
+package app.electromagnet;
 
 import android.app.Activity;
 import android.app.DownloadManager;
@@ -42,7 +42,7 @@ import java.io.IOException;
 import java.io.InputStream;
 
 /**
- * Shows the appleechers web app from your computer, and hands it magnet links
+ * Shows the Electromagnet web app from your computer, and hands it magnet links
  * and .torrent files opened elsewhere on the phone. The page gets no access to
  * the phone: there is no JavaScript bridge, and only your computer's own
  * address can be opened here.
@@ -159,7 +159,7 @@ public class MainActivity extends Activity {
                 if (out.size() > MAX_TORRENT) throw new IOException("too large");
             }
             // JSONObject.quote keeps the name and data inside plain strings.
-            pendingTorrentScript = "dispatchEvent(new CustomEvent('appleechers:torrent', { detail: { name: "
+            pendingTorrentScript = "dispatchEvent(new CustomEvent('electromagnet:torrent', { detail: { name: "
                     + JSONObject.quote(nameOf(uri)) + ", data: "
                     + JSONObject.quote(Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)) + " } }))";
         } catch (IOException | RuntimeException e) {

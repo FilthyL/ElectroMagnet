@@ -112,7 +112,7 @@ function req (pathname, { method = 'GET', headers = {}, json } = {}) {
 test('search over the API needs a session, and adds a torrent', async () => {
   assert.equal((await req('/api/search?q=dead')).status, 401)
   assert.equal((await req('/api/search/cover?id=film')).status, 401)
-  const mine = { 'X-Appleechers': '1' }
+  const mine = { 'X-Electromagnet': '1' }
   const login = await req('/api/login', { method: 'POST', headers: mine, json: { secret: app.auth.token } })
   const Cookie = login.headers['set-cookie'][0].split(';')[0]
   const found = await req('/api/search?q=dead', { headers: { Cookie } })

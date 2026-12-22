@@ -56,7 +56,7 @@ function req (pathname, { method = 'GET', headers = {}, body, cookie } = {}) {
   })
 }
 
-const write = { 'X-Appleechers': '1', 'Content-Type': 'application/json' }
+const write = { 'X-Electromagnet': '1', 'Content-Type': 'application/json' }
 let cookie
 
 test('the app page is served with strict security headers', async () => {
@@ -145,7 +145,7 @@ test('adding torrents validates input', async () => {
 
   res = await req('/api/torrents', {
     method: 'POST',
-    headers: { 'X-Appleechers': '1', 'Content-Type': 'application/x-bittorrent' },
+    headers: { 'X-Electromagnet': '1', 'Content-Type': 'application/x-bittorrent' },
     cookie,
     body: Buffer.from(makeTorrent({ name: '<img src=x onerror=alert(1)>' }))
   })
@@ -154,7 +154,7 @@ test('adding torrents validates input', async () => {
 
   res = await req('/api/torrents', {
     method: 'POST',
-    headers: { 'X-Appleechers': '1', 'Content-Type': 'application/x-bittorrent' },
+    headers: { 'X-Electromagnet': '1', 'Content-Type': 'application/x-bittorrent' },
     cookie,
     body: Buffer.alloc(11 * 1024 * 1024, 0x64)
   })

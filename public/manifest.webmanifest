@@ -1,12 +1,12 @@
 {
-  "name": "appleechers",
-  "short_name": "appleechers",
-  "description": "A torrent client for your iPhone.",
+  "name": "Electromagnet",
+  "short_name": "Electromagnet",
+  "description": "A torrent client for your phone.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#ffd426",
-  "theme_color": "#ffd426",
+  "background_color": "#f7f6f3",
+  "theme_color": "#f7f6f3",
   "icons": [
     { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
