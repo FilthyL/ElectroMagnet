@@ -191,6 +191,7 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
         s.setGeolocationEnabled(false);
+        s.setDomStorageEnabled(true); // so the page can remember the order of the list, and whether to ask for files
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         s.setTextZoom(100);
         s.setUserAgentString(s.getUserAgentString() + " ElectromagnetPhone"); // the page leaves out what only makes sense on a computer
