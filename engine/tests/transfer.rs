@@ -166,7 +166,7 @@ async fn a_film_can_be_watched_while_it_arrives_and_limits_hold() {
     let demo = demo(&[]);
     let (_session, peer, _keep) = someone(&demo, None).await;
     let phone = phone_with_peer(peer).await;
-    phone.send("POST", "/api/settings", json!({ "downloadLimit": 400_000 })).await;
+    phone.send("POST", "/api/settings", json!({ "downloadLimit": 100_000 })).await;
     phone.upload(&demo.bytes).await;
     let hash = demo.meta.hash.as_str();
     phone.until(hash, |t| t["status"] == "downloading").await;
@@ -330,11 +330,11 @@ async fn web_trackers_are_only_reached_through_the_guard() {
     phone.send("POST", "/api/torrents", json!({ "magnet": magnet })).await;
     phone.until(&demo.meta.hash, done).await;
     assert_files(&phone, &demo);
+    phone.app.engine.close().await; // saves the list
     let asked = asked.lock();
     let hash: String = (0..20).map(|i| format!("%{}", &demo.meta.hash[i * 2..i * 2 + 2])).collect();
     assert!(asked.iter().all(|u| u.as_str().starts_with("https://tracker.example.org/announce?key=1&")));
     assert!(asked[0].as_str().to_lowercase().contains("info_hash=") && !hash.is_empty());
-    phone.app.engine.close().await; // saves the list
     let saved = std::fs::read_to_string(phone.folder.path().join("data/state.json")).unwrap();
     assert!(!saved.contains("127.0.0.1"), "our own address is never saved: {saved}");
 }

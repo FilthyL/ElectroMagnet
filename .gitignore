@@ -1,6 +1,7 @@
-node_modules/
-data/
-downloads/
+/data/
+/downloads/
+/engine/data/
+/engine/downloads/
 *.tmp
 .DS_Store
 
@@ -13,5 +14,3 @@ android/keystore.properties
 *.jks
 *.keystore
 *.apk
-android/.engine/
-android/app/.cxx/

@@ -50,6 +50,7 @@ public class MainActivity extends Activity {
     private static final int ASK_NOTIFICATIONS = 2;
     private static final long POLL_MS = 100;
     private static final String FILE_LINK = "electromagnet-file";
+    private static final String BACKGROUND_LINK = "electromagnet-background";
     private static final int MAX_MAGNET = 8192;
     private static final int MAX_TORRENT = 2 * 1024 * 1024;
     // Lets Back close whatever is open on the page, and says what it found.
@@ -87,7 +88,7 @@ public class MainActivity extends Activity {
 
     /** The engine takes a moment to start the first time. */
     private void openWhenReady() {
-        JSONObject ready = Engine.ready(this);
+        JSONObject ready = Engine.ready;
         if (ready == null) {
             handler.postDelayed(this::openWhenReady, POLL_MS);
         } else if (ready.has("error")) {
@@ -169,7 +170,7 @@ public class MainActivity extends Activity {
 
     // ---------- web view ----------
 
-    @SuppressWarnings("SetJavaScriptEnabled") // the app's own page, from your computer
+    @SuppressWarnings("SetJavaScriptEnabled") // the app's own page
     private void setUpWeb() {
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -188,6 +189,9 @@ public class MainActivity extends Activity {
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri url = request.getUrl();
                 if (FILE_LINK.equals(url.getScheme()) && request.hasGesture()) openFile(url.getSchemeSpecificPart());
+                if (BACKGROUND_LINK.equals(url.getScheme()) && request.hasGesture() && !DownloadService.askToStayOn(MainActivity.this)) {
+                    Toast.makeText(MainActivity.this, R.string.always_on, Toast.LENGTH_SHORT).show();
+                }
                 return !owns(url.toString()); // anything else is not opened
             }
 

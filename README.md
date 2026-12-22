@@ -12,7 +12,7 @@ It follows your phone's light and dark mode. Messy names like `Some.Film.1968.10
 - **Android:** the app has the whole torrent engine inside it. Nothing else is needed.
 - **iPhone:** Apple doesn't allow torrent clients in the App Store, so the engine runs on your computer and the phone is a full-screen remote for it.
 
-You can search for torrents, add magnet links or `.torrent` files, pause, resume and remove torrents, set speed limits, and play or save finished files on the phone.
+You can search for torrents, add magnet links or `.torrent` files, set speed limits, and play or save finished files on the phone. Press and hold a torrent for its menu: play, open in another app, pause, copy the magnet link, remove.
 
 ## Search
 
@@ -30,18 +30,14 @@ Download `electromagnet.apk` from the newest [release](https://github.com/Filthy
 - Downloads continue with the app closed or the screen off, with a notification showing progress. Seeding only happens while the app is open or something is downloading.
 - Magnet links and `.torrent` files opened anywhere on the phone open in it.
 - It uses mobile data if there's no Wi-Fi.
-- It connects to ordinary TCP peers. WebRTC and uTP peers need parts that don't exist for Android.
+- It connects to ordinary TCP peers, not to WebRTC or uTP ones.
 
 ## iPhone
 
-You need Node.js 20 or newer on your computer (from nodejs.org). In this folder, run:
+You need [Rust](https://rustup.rs) and a C compiler on your computer. In this folder, run:
 
 ```bash
-npm install
-```
-
-```bash
-npm start
+cargo run --release --manifest-path engine/Cargo.toml
 ```
 
 1. Put your iPhone on the same Wi-Fi as the computer.
@@ -49,7 +45,7 @@ npm start
 3. To get an app icon: tap **Share**, then **Add to Home Screen**.
 4. The Home Screen app keeps its own login, separate from Safari. In Safari, open **Settings → Get a pairing code**, then type that code into the Home Screen app.
 
-If the phone can't connect, allow Node through your computer's firewall when it asks. You can also type the address the terminal shows (for example `http://192.168.1.20:8787`) into Safari, and paste the access key.
+If the phone can't connect, allow ElectroMagnet through your computer's firewall when it asks. You can also type the address the terminal shows (for example `http://192.168.1.20:8787`) into Safari, and paste the access key.
 
 ## Settings on the computer (environment variables)
 
@@ -63,12 +59,13 @@ If the phone can't connect, allow Node through your computer's firewall when it 
 | `TLS_CERT`, `TLS_KEY` | (empty) | Serve over HTTPS with your own certificate |
 | `NAT_TRAVERSAL` | off | Set to `1` to let the client open a port on your router (UPnP) |
 
-`npm start -- --reset-key` makes a new access key and signs out every device.
+Adding `-- --reset-key` to the command makes a new access key and signs out every device.
 
 ## Security
 
-These are the protections built in. `npm test` covers most of them.
+These are the protections built in. The tests in `engine/tests` cover most of them.
 
+- **Written in Rust.** The language rules out most of the memory errors that let data from strangers take over an app. A few parts underneath, such as the encryption, are written in C.
 - **Sign-in.** A random 192-bit access key is created on first run and stored with owner-only file permissions. Sessions use `HttpOnly`, `SameSite=Strict` cookies. Pairing codes work once and expire after 10 minutes.
 - **Brute force.** After 10 wrong guesses from one address, sign-in is locked for 15 minutes. There is also a global limit.
 - **Other websites can't control it.** Every change needs a custom header and a matching `Origin` (CSRF protection). The server only answers to IP addresses, `localhost`, `*.local`, `*.ts.net` and `ALLOWED_HOSTS`, which blocks DNS-rebinding attacks.
@@ -76,13 +73,12 @@ These are the protections built in. `npm test` covers most of them.
 - **Malicious torrents.**
   - File paths are checked twice (when the torrent is added, and again in the storage layer), so nothing can be written outside the downloads folder.
   - Trackers, web seeds and "exact source" links that point at your own network are dropped.
-  - Tracker and web seed requests over HTTP are checked against private IP ranges, including after DNS lookups and redirects, so a torrent can't use them to probe your router or other devices. UDP and WebSocket trackers are only checked by address, not after the DNS lookup.
+  - Tracker and web seed requests over HTTP are checked against private IP ranges, including after DNS lookups and redirects, so a torrent can't use them to probe your router or other devices. UDP trackers are checked the same way. WebSocket trackers aren't used.
   - Peer addresses hard-coded into magnet links are ignored.
   - Uploads are limited in size, file count and piece size.
 - **Search.** Built-in search only contacts `https://archive.org` and its subdomains, refuses redirects anywhere else, limits how much it reads, and strips anything typed down to plain words. Pictures are checked by their contents.
 - **Your own sources.** Only public `https` addresses are contacted, and redirects are held to the same rule. Feeds are read without an XML parser, so there are no entities or includes to abuse, and they are limited in size. The link is stored on your computer and never sent back to the phone, in case it contains a personal key.
-- **Android app.** The engine answers only inside the phone, and only to requests with a random key kept in the app's private storage. The page gets no access to the phone and can't open other addresses. Other apps can read a downloaded file only when you open it with them. Links from other apps only fill in the add screen; nothing downloads until you confirm. The app uses Node.js 18, the newest version made for Android. Node.js itself no longer gets security fixes for that version.
-- **Dependencies.** `npm audit` flags the `ip` package, but only the tracker *server* code uses it, and this app never runs that code.
+- **Android app.** The engine answers only inside the phone, and only to requests with a random key kept in the app's private storage. The page gets no access to the phone and can't open other addresses. Other apps can read a downloaded file only when you open it with them. Links from other apps only fill in the add screen; nothing downloads until you confirm.
 
 **Please don't** port-forward this app to the internet. To use it away from home, use a private network such as Tailscale (`*.ts.net` names are already allowed).
 Torrenting shares your IP address with other peers; that's how the protocol works.
@@ -90,13 +86,19 @@ Only download things you have the right to download.
 
 ## Build the Android app
 
-You need Node.js 20 or newer, a JDK, and the Android SDK with NDK 27.2.12479018. Run `npm install` in this folder, then in `android/`:
+You need [Rust](https://rustup.rs), a JDK, and the Android SDK with NDK 27.2.12479018. Add the two kinds of phone to Rust:
+
+```bash
+rustup target add aarch64-linux-android armv7-linux-androideabi
+```
+
+Then, in `android/`:
 
 ```bash
 ./gradlew assembleRelease
 ```
 
-The app is written to `android/app/build/outputs/apk/release/app-release.apk`. The first build downloads [Node.js for Android](https://github.com/nodejs-mobile/nodejs-mobile) and checks it against a fixed checksum.
+The app is written to `android/app/build/outputs/apk/release/app-release.apk`.
 
 Without your own signing key the app is signed with that computer's debug key. That's fine for your own phone, but Android only accepts updates signed with the same key. `android/app/build.gradle` explains how to use your own.
 
@@ -104,4 +106,4 @@ Without your own signing key the app is signed with that computer's debug key. T
 
 ElectroMagnet is open source under the [MIT licence](LICENSE).
 
-It's built on [WebTorrent](https://github.com/webtorrent/webtorrent), [Node.js for Android](https://github.com/nodejs-mobile/nodejs-mobile) and other open-source software. Their licences are in the Android app under **Settings → Licences**.
+It's built on [librqbit](https://github.com/ikatson/rqbit) and other open-source software. Their licences are in the app under **Settings → Licences**.

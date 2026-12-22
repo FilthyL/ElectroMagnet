@@ -12,6 +12,8 @@
         <item quantity="one">Downloading %d torrent</item>
         <item quantity="other">Downloading %d torrents</item>
     </plurals>
+    <string name="starting">Picking up your downloads</string>
+    <string name="always_on">ElectroMagnet can already run in the background.</string>
     <string name="speed">%s per second</string>
     <string name="finished">Finished downloading</string>
 </resources>

@@ -34,7 +34,7 @@ type ManagedTorrentHandle = Arc<ManagedTorrent>;
 
 const MAX_TORRENTS: usize = 500;
 const MAX_RATE: f64 = 10.0 * 1024.0 * 1024.0 * 1024.0; // bytes/s; anything above is "unlimited"
-const MIN_RATE: u32 = 128 * 1024; // the most that can move at once, so the least a limit can be
+const MIN_RATE: u32 = 16 * 1024; // one block, the least that can be asked for at once
 const HISTORY_LENGTH: usize = 90; // seconds of download speed kept for the graph
 const MAP_CELLS: usize = 336; // squares in the piece map on the detail screen
 const MAX_COVER_BYTES: u64 = 4 * 1024 * 1024;

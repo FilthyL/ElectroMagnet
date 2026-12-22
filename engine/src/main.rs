@@ -3,7 +3,6 @@
 #![cfg_attr(target_os = "android", allow(unused))]
 
 use std::net::{IpAddr, UdpSocket};
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Context;
@@ -50,7 +49,7 @@ fn show_code(address: &str) {
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let yes = |name| setting(name).as_deref() == Some("1");
-    let folder = |name, usual: &str| std::path::absolute(setting(name).unwrap_or_else(|| usual.to_owned())).map(PathBuf::from);
+    let folder = |name, usual: &str| std::path::absolute(setting(name).unwrap_or_else(|| usual.to_owned()));
     let hosts = setting("ALLOWED_HOSTS").unwrap_or_default();
     let app = App::start(Config {
         offline: yes("ELECTROMAGNET_OFFLINE"),

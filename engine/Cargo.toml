@@ -35,6 +35,9 @@ parking_lot = "0.12"
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+# Leaves the libraries' own logging out of the finished app; nobody could see it.
+tracing = { version = "0.1", features = ["release_max_level_off"] }
+log = { version = "0.4", features = ["release_max_level_off"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
 unicode-normalization = "0.1"
 url = "2"

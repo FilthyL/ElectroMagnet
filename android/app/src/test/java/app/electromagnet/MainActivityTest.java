@@ -8,15 +8,19 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
+import android.app.Application;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Looper;
+import android.os.PowerManager;
+import android.provider.Settings;
 import android.view.View;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
 import android.widget.TextView;
 
+import org.json.JSONObject;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -45,7 +49,7 @@ public class MainActivityTest {
 
     /** Stands in for the engine, which can't run in these tests. */
     private void engineIsReady(String json) throws Exception {
-        Files.write(new File(Engine.statusFolder(RuntimeEnvironment.getApplication()), "ready.json").toPath(), json.getBytes());
+        Engine.ready = new JSONObject(json);
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1));
     }
 
@@ -64,7 +68,8 @@ public class MainActivityTest {
         java.lang.reflect.Field started = Engine.class.getDeclaredField("started");
         started.setAccessible(true);
         started.set(null, true);
-        new File(Engine.statusFolder(RuntimeEnvironment.getApplication()), "ready.json").delete();
+        Engine.ready = null;
+        Engine.activity = () -> null;
     }
 
     @Test
@@ -113,16 +118,43 @@ public class MainActivityTest {
         Context app = RuntimeEnvironment.getApplication();
         DownloadService.appVisible = false;
         DownloadService s = Robolectric.buildService(DownloadService.class).create().get();
-        File status = new File(Engine.statusFolder(app), "status.json");
-        Files.write(status.toPath(), "{\"downloading\":2,\"speed\":1000,\"done\":null}".getBytes());
+        Engine.activity = () -> "{\"downloading\":2,\"speed\":1000,\"done\":null}";
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3));
         assertNotNull(shadowOf(s).getLastForegroundNotification());
         assertTrue(ShadowPowerManager.getLatestWakeLock().isHeld());
-        Files.write(status.toPath(), "{\"downloading\":0,\"speed\":0,\"done\":{\"id\":\"x\",\"name\":\"Film\",\"at\":5}}".getBytes());
+        Engine.activity = () -> "{\"downloading\":0,\"speed\":0,\"done\":{\"id\":\"x\",\"name\":\"Film\",\"at\":5}}";
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3));
         assertTrue(shadowOf(s).isForegroundStopped());
         assertFalse(ShadowPowerManager.getLatestWakeLock().isHeld());
+        assertFalse(DownloadService.wasDownloading(app));
         assertEquals(1, shadowOf(app.getSystemService(android.app.NotificationManager.class)).size());
+    }
+
+    @Test
+    public void downloadsCarryOnAfterThePhoneRestarts() {
+        Application app = RuntimeEnvironment.getApplication();
+        new StartReceiver().onReceive(app, new Intent(Intent.ACTION_BOOT_COMPLETED));
+        assertNull(shadowOf(app).getNextStartedService());
+        app.getSharedPreferences("downloads", Context.MODE_PRIVATE).edit().putBoolean("downloading", true).commit();
+        new StartReceiver().onReceive(app, new Intent(Intent.ACTION_BOOT_COMPLETED));
+        assertNotNull(shadowOf(app).getNextStartedService());
+        // It shows its notification at once, before the engine has started.
+        DownloadService s = Robolectric.buildService(DownloadService.class).create().get();
+        assertNotNull(shadowOf(s).getLastForegroundNotification());
+        assertTrue(ShadowPowerManager.getLatestWakeLock().isHeld());
+    }
+
+    @Test
+    public void asksOnceToRunInTheBackground() {
+        Application app = RuntimeEnvironment.getApplication();
+        Engine.activity = () -> "{\"downloading\":1,\"speed\":0,\"done\":null}";
+        DownloadService.appVisible = true;
+        DownloadService s = Robolectric.buildService(DownloadService.class).create().get();
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(5));
+        assertEquals(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, shadowOf(s).getNextStartedActivity().getAction());
+        assertNull(shadowOf(s).getNextStartedActivity());
+        shadowOf(app.getSystemService(PowerManager.class)).setIgnoringBatteryOptimizations(app.getPackageName(), true);
+        assertFalse(DownloadService.askToStayOn(app));
     }
 
     @Test

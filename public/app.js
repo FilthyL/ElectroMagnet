@@ -1046,7 +1046,7 @@
   // ---------- settings ----------
   if (onPhone) {
     for (const id of ['install-title', 'install-help', 'pair-new', 'sign-out']) $('#' + id).hidden = true
-    $('#open-licences').hidden = false // the file only exists inside the Android app
+    $('#stay-on').hidden = false
   } else if (/Android/.test(navigator.userAgent)) {
     $('#install-help').textContent = 'In Chrome, open the menu, then tap Add to Home screen.'
   }
