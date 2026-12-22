@@ -12,7 +12,7 @@ concurrency: ios
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: macos-26-intel # GitHub often has no free ARM Macs. The app itself is still built for ARM.
     timeout-minutes: 75
     permissions:
       contents: read
