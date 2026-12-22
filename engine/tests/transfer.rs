@@ -23,13 +23,16 @@ struct Demo {
     meta: Meta,
     film: Vec<u8>,
     cover: Vec<u8>,
+    notes: Vec<u8>,
 }
 
 fn demo(seeds: &[&str]) -> Demo {
-    let (film, cover, notes) = (noise(3_000_001, 1), noise(50_000, 2), noise(10, 3));
+    // Different every time: phones in tests that run side by side can find each other.
+    static DEMOS: AtomicU64 = AtomicU64::new(3);
+    let (film, cover, notes) = (noise(3_000_001, 1), noise(50_000, 2), noise(10, DEMOS.fetch_add(1, Ordering::Relaxed)));
     let files: [(&[&str], &[u8]); 4] = [(&["film.mp4"], &film), (&["art", "cover.jpg"], &cover), (&["empty.txt"], b""), (&["notes: a?.txt"], &notes)];
     let bytes = torrent("Demo Film", &files, "", seeds);
-    Demo { meta: Meta::read(&bytes).unwrap(), bytes, film, cover }
+    Demo { meta: Meta::read(&bytes).unwrap(), bytes, film, cover, notes }
 }
 
 /// Someone else who has all the files.
@@ -40,7 +43,7 @@ async fn someone(demo: &Demo, upload: Option<u32>) -> (Arc<Session>, SocketAddr,
     std::fs::write(root.join("film.mp4"), &demo.film).unwrap();
     std::fs::write(root.join("art/cover.jpg"), &demo.cover).unwrap();
     std::fs::write(root.join("empty.txt"), "").unwrap();
-    std::fs::write(root.join("notes: a?.txt"), noise(10, 3)).unwrap();
+    std::fs::write(root.join("notes: a?.txt"), &demo.notes).unwrap();
     let options = SessionOptions {
         dht: None,
         disable_local_service_discovery: true,
@@ -69,7 +72,7 @@ async fn phone_with_peer(peer: SocketAddr) -> Phone {
 fn assert_files(phone: &Phone, demo: &Demo) {
     assert!(std::fs::read(phone.file("Demo Film/film.mp4")).unwrap() == demo.film);
     assert!(std::fs::read(phone.file("Demo Film/art/cover.jpg")).unwrap() == demo.cover);
-    assert_eq!(std::fs::read(phone.file("Demo Film/notes a.txt")).unwrap(), noise(10, 3));
+    assert_eq!(std::fs::read(phone.file("Demo Film/notes a.txt")).unwrap(), demo.notes);
 }
 
 fn done(t: &Value) -> bool {
