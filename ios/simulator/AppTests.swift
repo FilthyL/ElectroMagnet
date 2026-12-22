@@ -11,12 +11,17 @@ final class AppTests: XCTestCase {
         continueAfterFailure = false
     }
 
+    override func tearDown() {
+        if let run = testRun, run.totalFailureCount > 0 { photo("failed-\(name.filter(\.isLetter))-\(Int(Date().timeIntervalSince1970))") }
+    }
+
     /// The engine as it is released: it answers, the page appears, search works
     /// and a torrent from the Internet Archive really arrives.
     func testSearchAndDownload() throws {
         app.launch()
         let add = page.buttons["Search or add a torrent"]
         XCTAssert(add.waitForExistence(timeout: 90), "the interface didn't appear")
+        XCTAssert(page.staticTexts["No torrents"].waitForExistence(timeout: 10), "something was left from an earlier test")
         photo("1-start")
 
         page.buttons["Settings"].tap()
@@ -51,11 +56,31 @@ final class AppTests: XCTestCase {
         let open = page.links.matching(NSPredicate(format: "label ENDSWITH 'in another app'")).firstMatch
         XCTAssert(open.waitForExistence(timeout: 10), "the file list didn't appear")
         photo("7-detail")
+
+        // It can be played from the engine as well.
+        page.buttons["Play"].firstMatch.tap()
+        let stop = page.buttons["Close preview"]
+        XCTAssert(stop.waitForExistence(timeout: 10), "the player didn't open")
+        sleep(4)
+        photo("7-player")
+        stop.tap()
+
         for _ in 0..<6 where !open.isHittable { app.swipeUp() }
         open.tap()
         XCTAssert(app.otherElements["ActivityListView"].waitForExistence(timeout: 30), "the share sheet didn't appear")
         sleep(2)
         photo("8-share")
+    }
+
+    /// A .torrent file opened from another app is shown, and not added by itself.
+    func testTorrentFile() throws {
+        start()
+        let file = URL(fileURLWithPath: try XCTUnwrap(settings["TORRENT"]))
+        app.open(file)
+        XCTAssert(page.staticTexts[file.lastPathComponent].waitForExistence(timeout: 30), "the .torrent file didn't arrive")
+        XCTAssert(page.buttons["Start download"].exists)
+        photo("9-torrent-file")
+        XCTAssertFalse(page.staticTexts["Downloading"].firstMatch.exists, "it started without asking")
     }
 
     /// With the test engine: a magnet link from another app, downloaded from a

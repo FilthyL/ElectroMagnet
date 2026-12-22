@@ -16,22 +16,32 @@ phone=$(xcrun simctl list devices available -j | node -e '
   console.log(d.udid)')
 xcrun simctl bootstatus "$phone" -b > /dev/null
 
-# test <name of the test>
-test() {
-  xcodebuild test -project ElectroMagnet.xcodeproj -scheme ElectroMagnet -destination "id=$phone" \
-    -derivedDataPath build/simulator -only-testing:"Tests/AppTests/$1" -retry-tests-on-failure -test-iterations "$2" \
-    > "$out/$1.log" 2>&1 || { grep -E 'error:|failed|Failing|t = ' "$out/$1.log" | tail -80; return 1; }
-  echo "Passed: $1"
+# try <name of the test> <name for its log>: runs it once, and says what went wrong if it fails
+try() {
+  local log="$out/$2.log"
+  if xcodebuild test -project ElectroMagnet.xcodeproj -scheme ElectroMagnet -destination "id=$phone" \
+    -derivedDataPath build/simulator -only-testing:"Tests/AppTests/$1" > "$log" 2>&1 && grep -q "$1.*passed" "$log"; then
+    echo "Passed: $2"
+  else
+    echo "Failed: $2"
+    grep -E 'error:|    t = ' "$log" | tail -40 || tail -40 "$log"
+    return 1
+  fi
 }
 container() { xcrun simctl get_app_container "$phone" app.electromagnet data; }
 
 export TEST_RUNNER_PHOTOS=$out TEST_RUNNER_PEER=127.0.0.1:42111
 
 # The engine exactly as it is released, with a small torrent from archive.org.
-# Tried again if it fails, because that site isn't always quick to answer.
+# Tried up to three times, because that site isn't always quick to answer. Each
+# time starts with a newly installed app, so nothing is left from the last try.
 ./prepare.sh
 export TEST_RUNNER_SEARCH=${SEARCH:-haiku}
-test testSearchAndDownload 3
+for attempt in 1 2 3; do
+  xcrun simctl uninstall "$phone" app.electromagnet || true # there is nothing to remove the first time
+  try testSearchAndDownload "testSearchAndDownload-$attempt" && break
+  [ "$attempt" -lt 3 ] || exit 1
+done
 echo 'Downloaded from archive.org:'
 (cd "$(container)/Documents" && find . -type f -exec ls -l {} +)
 [ -n "$(find "$(container)/Documents" -type f -size +0)" ]
@@ -41,14 +51,15 @@ xcrun simctl uninstall "$phone" app.electromagnet
 node simulator/seeder.mjs "$work" 42111 > "$out/seeder.log" 2>&1 &
 seeder=$!
 for _ in $(seq 60); do grep -q ready "$out/seeder.log" && break; sleep 1; done
+grep -q ready "$out/seeder.log"
 TEST_RUNNER_FIRST_MAGNET=$(cat "$work/first test file.magnet")
 TEST_RUNNER_SECOND_MAGNET=$(cat "$work/second test file.magnet")
-export TEST_RUNNER_FIRST_MAGNET TEST_RUNNER_SECOND_MAGNET
+export TEST_RUNNER_FIRST_MAGNET TEST_RUNNER_SECOND_MAGNET TEST_RUNNER_TORRENT="$work/first test file.torrent"
 ./prepare.sh simulator/engine.js
-engine_log() { cat "$(container)/Library/Application Support/engine/status/engine.log" || true; }
-test testMagnetLink 1 || { engine_log; exit 1; }
-engine_log
-test testComingBack 1 || { engine_log; exit 1; }
+engine_log() { cat "$(container)/Library/Application Support/engine/status/engine.log"; }
+for name in testTorrentFile testMagnetLink testComingBack; do
+  try "$name" "$name" || { engine_log || true; exit 1; }
+done
 engine_log | tee "$out/engine.log"
 grep -q 'the connections were gone, starting new ones' "$out/engine.log"
 for name in 'first test file' 'second test file'; do
