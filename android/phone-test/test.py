@@ -7,6 +7,7 @@ however the phone tries to stop it.
 
 The emulator has to allow "adb root", which images without Google Play do.
 """
+import base64
 import http.cookiejar
 import json
 import os
@@ -48,6 +49,9 @@ def wait(what, look, seconds=60):
             return found
         time.sleep(1)
     print(shell('logcat -d -t 2000 | grep -iE "electromagnet|chromium|FATAL|AndroidRuntime" | tail -40', ok=False))
+    print(shell('uptime; top -b -n 1 -m 8 | tail -9; dumpsys activity activities | grep -iE "resumedactivity"', ok=False))
+    picture = subprocess.run([ADB, 'exec-out', 'screencap', '-p'], capture_output=True, timeout=60 * SLOW).stdout
+    print('PICTURE', base64.b64encode(picture).decode())
     print('On the screen:', re.findall(r'(?:text|content-desc|resource-id)="([^"]+)"', screen()))
     raise SystemExit(f'FAILED: {what}')
 
@@ -145,6 +149,20 @@ def find_id(name):
 def tap(text):
     x, y = wait(f'"{text}" is on the screen', lambda: find(text))
     shell(f'input tap {x} {y}')
+
+
+def scroll_to(text):
+    """Scrolls down until this is well inside the screen."""
+    width, height = map(int, re.findall(r'(\d+)x(\d+)', shell('wm size'))[-1])
+
+    def inside():
+        there = find(text)
+        if there and there[1] < height * 0.8:
+            return True
+        shell(f'input swipe {width // 2} {height * 7 // 10} {width // 2} {height * 4 // 10} 500')
+        time.sleep(1.5)
+
+    wait(f'"{text}" can be scrolled to', inside)
 
 
 def press(text):
@@ -311,6 +329,11 @@ def main():
     wait('it carries on', lambda: state()['status'] == 'downloading' and in_foreground(), 90)
     keeps_going('phone restarted, app never opened', 45)
 
+    # A phone is busy for a while after it starts, and emulated ones much more so.
+    settled = time.time() + 180 * SLOW
+    while time.time() < settled and float(shell('cat /proc/loadavg').split()[0]) > 4:
+        time.sleep(5)
+    print('    load:', shell('cat /proc/loadavg'))
     shell(f'input keyevent WAKEUP; wm dismiss-keyguard; am start -W -n {APP}/.MainActivity')
     name = '[^"]*' + re.escape(state()['name'].split('.')[0].split(' ')[0]) + '[^"]*'
     x, y = wait('the torrent is on the screen', lambda: find(name), 60)
@@ -350,10 +373,13 @@ def main():
     # A folder of your own, chosen with the phone's picker.
     shell('mkdir -p /sdcard/Download/Films')
     tap('Settings')
+    scroll_to('Change folder')
     tap('Change folder')
     # The picker takes a moment to open, and more so to open a folder.
     wait('the picker opens', lambda: find('Films'))
     time.sleep(3 * SLOW)
+
+    tries = []
 
     def inside():
         # The folder is open once nothing is listed in it.
@@ -363,6 +389,10 @@ def main():
         width, height = map(int, re.findall(r'(\d+)x(\d+)', shell('wm size'))[-1])
         shell(f'input swipe {width // 2} {height * 6 // 10} {width // 2} {height * 3 // 10} 400')
         time.sleep(2)
+        tries.append(1)
+        if len(tries) == 3 and find('List view'):
+            tap('List view')
+            time.sleep(2)
         there = find('Films')
         print('    Films at', there, 'of', (width, height))
         if there:
