@@ -113,7 +113,7 @@ Without your own signing key the app is signed with that computer's debug key. T
 
 ## Build the iPhone app
 
-You need a Mac with Xcode 16 or newer, and Node.js 20 or newer. Run `npm install` in this folder, then:
+You need a Mac with Xcode 26 or newer, and Node.js 20 or newer. Run `npm install` in this folder, then:
 
 ```bash
 ios/package.sh ElectroMagnet.ipa
