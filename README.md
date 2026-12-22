@@ -60,18 +60,6 @@ The app is written to `android/app/build/outputs/apk/release/app-release.apk`. T
 
 Without your own signing key the app is signed with that computer's debug key. That's fine for your own phone, but Android only accepts updates signed with the same key. `android/app/build.gradle` explains how to use your own.
 
-### Publishing a release
-
-In the repository's **Actions** tab, choose **Release Android app**, press **Run workflow**, pick `main` and type a version. GitHub tests the app, builds it and publishes it with the APK attached.
-
-To let people update without uninstalling first, sign every release with the same key. Create one, and keep the file and password somewhere safe:
-
-```bash
-keytool -genkeypair -keystore release.jks -alias electromagnet -keyalg RSA -keysize 4096 -validity 10000
-```
-
-Then add four secrets under **Settings → Secrets and variables → Actions**: `KEYSTORE_BASE64` (the file, encoded with `base64`), `KEYSTORE_PASSWORD`, `KEY_ALIAS` (`electromagnet`) and `KEY_PASSWORD`.
-
 ## Settings on the computer (environment variables)
 
 | Variable | Default | What it does |
