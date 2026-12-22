@@ -26,7 +26,7 @@ It searches what's in the feed, which on most sites is the newest items rather t
 
 Download `electromagnet.apk` from the newest [release](https://github.com/FilthyL/ElectroMagnet/releases) on your phone, open it, and allow the install when Android asks. It needs Android 11 or newer to save to the public Downloads folder; on Android 10, files stay in the app's own folder.
 
-- Files are saved to **Downloads/ElectroMagnet**, and can be opened in any other app.
+- Files are saved to **Downloads/ElectroMagnet**, or to any folder you choose in Settings, also on a memory card. The app only gets access to that one folder. Files can be opened in any other app.
 - Downloads continue with the app closed or the screen off, with a notification showing progress. Seeding only happens while the app is open or something is downloading.
 - Magnet links and `.torrent` files opened anywhere on the phone open in it.
 - It uses mobile data if there's no Wi-Fi.

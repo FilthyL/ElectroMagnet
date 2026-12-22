@@ -69,7 +69,24 @@ pub fn files(info: &Info) -> Vec<File> {
         .collect()
 }
 
+/// The same files under another name, such as "Film (2)" or "film (2).mp4".
+pub fn numbered(files: &[File], copy: u32) -> Vec<File> {
+    let rename = |path: &str| match path.split_once('/') {
+        Some((folder, rest)) => format!("{folder} ({})/{rest}", copy + 1),
+        None => match path.rfind('.').filter(|dot| *dot > 0) {
+            Some(dot) => format!("{} ({}){}", &path[..dot], copy + 1, &path[dot..]),
+            None => format!("{path} ({})", copy + 1),
+        },
+    };
+    files.iter().map(|f| File { path: if copy == 0 { f.path.clone() } else { rename(&f.path) }, ..f.clone() }).collect()
+}
+
 impl Meta {
+    /// The same torrent, saved under another name.
+    pub fn as_copy(&self, copy: u32) -> Self {
+        Self { files: numbered(&self.files, copy), ..self.clone() }
+    }
+
     pub fn read(bytes: &[u8]) -> Checked<Self> {
         let unreadable = || bad("That .torrent file could not be read.");
         if bytes.is_empty() {
@@ -154,6 +171,12 @@ impl Meta {
         let at = piece as usize * 20;
         let digest = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA1_FOR_LEGACY_USE_ONLY, bytes);
         self.pieces.get(at..at + 20) == Some(digest.as_ref())
+    }
+
+    /// Every piece is as long as the others, except the last.
+    pub fn piece_size(&self, piece: u32) -> u32 {
+        let from = u64::from(piece) * u64::from(self.piece_length);
+        self.length.saturating_sub(from).min(self.piece_length.into()) as u32
     }
 
     pub fn piece_count(&self) -> u32 {

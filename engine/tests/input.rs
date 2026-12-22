@@ -138,10 +138,12 @@ fn nothing_outside_the_downloads_folder_is_touched() {
         std::fs::write(folder.path().join(file), "x").unwrap();
     }
     let file = |path: &str| File { name: String::new(), path: path.into(), length: 1, original: vec![], padding: false };
-    storage::delete(&root, &[file("../precious.txt"), file("d/sub/a"), file("missing")]);
+    let place = storage::Place::Downloads(root.clone());
+    assert!(place.open("../precious.txt", true).is_err());
+    place.delete(&[file("../precious.txt"), file("d/sub/a"), file("missing")]);
     assert!(folder.path().join("precious.txt").exists() && root.join("d/keep").exists());
     assert!(!root.join("d/sub").exists(), "folders left empty are removed");
-    storage::delete(&root, &[file("d/keep")]);
+    place.delete(&[file("d/keep")]);
     assert!(!root.join("d").exists() && root.exists());
 }
 
@@ -180,12 +182,23 @@ fn the_piece_map_shows_which_parts_have_arrived() {
 fn private_torrents_are_only_mentioned_to_their_own_tracker() {
     let own = |n: usize| (0..n).map(|i| format!("https://t{i}.example.org/announce")).collect::<Vec<_>>();
     assert_eq!(more_trackers(&own(1), true).count(), 0);
-    assert_eq!(more_trackers(&own(1), false).count(), 4);
-    assert_eq!(more_trackers(&own(4), false).count(), 0, "it has enough of its own");
+    assert_eq!(more_trackers(&own(1), false).count(), 7);
+    assert_eq!(more_trackers(&own(8), false).count(), 0, "it has enough of its own");
     let known: Vec<String> = more_trackers(&[], false).take(1).map(str::to_owned).collect();
-    assert_eq!(more_trackers(&known, false).count(), 3, "none twice");
+    assert_eq!(more_trackers(&known, false).count(), 7, "none twice");
     let file = |end: &str| format!("d4:infod6:lengthi5e4:name1:x12:piece lengthi16384e6:pieces20:{}{end}ee", "x".repeat(20));
     assert!(Meta::read(file("7:privatei1e").as_bytes()).unwrap().private);
     assert!(!Meta::read(file("7:privatei0e").as_bytes()).unwrap().private);
     assert!(!Meta::read(file("").as_bytes()).unwrap().private);
+}
+
+#[test]
+fn another_copy_gets_a_number() {
+    let names = |list: &[&str], copy| {
+        let files: Vec<_> = list.iter().map(|p| listed(p, 1)).collect();
+        electromagnet::meta::numbered(&files, copy).into_iter().map(|f| f.path).collect::<Vec<_>>()
+    };
+    assert_eq!(names(&["Film/a.mp4", "Film/art/b.jpg"], 0), ["Film/a.mp4", "Film/art/b.jpg"]);
+    assert_eq!(names(&["Film/a.mp4", "Film/art/b.jpg"], 1), ["Film (2)/a.mp4", "Film (2)/art/b.jpg"]);
+    assert_eq!(names(&["film.1922.mp4", "README", ".hidden"], 2), ["film.1922 (3).mp4", "README (3)", ".hidden (3)"]);
 }

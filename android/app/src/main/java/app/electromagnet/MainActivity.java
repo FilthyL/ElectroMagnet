@@ -14,6 +14,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.util.Base64;
 import android.view.View;
@@ -48,9 +49,11 @@ import java.io.InputStream;
 public class MainActivity extends Activity {
     private static final int PICK_FILE = 1;
     private static final int ASK_NOTIFICATIONS = 2;
+    private static final int PICK_FOLDER = 3;
     private static final long POLL_MS = 100;
     private static final String FILE_LINK = "electromagnet-file";
     private static final String BACKGROUND_LINK = "electromagnet-background";
+    private static final String FOLDER_LINK = "electromagnet-folder";
     private static final int MAX_MAGNET = 8192;
     private static final int MAX_TORRENT = 2 * 1024 * 1024;
     // Lets Back close whatever is open on the page, and says what it found.
@@ -192,6 +195,7 @@ public class MainActivity extends Activity {
                 if (BACKGROUND_LINK.equals(url.getScheme()) && request.hasGesture() && !DownloadService.askToStayOn(MainActivity.this)) {
                     Toast.makeText(MainActivity.this, R.string.always_on, Toast.LENGTH_SHORT).show();
                 }
+                if (FOLDER_LINK.equals(url.getScheme()) && request.hasGesture()) chooseFolder("pick".equals(url.getSchemeSpecificPart()));
                 return !owns(url.toString()); // anything else is not opened
             }
 
@@ -266,6 +270,36 @@ public class MainActivity extends Activity {
         error.setText(R.string.error_start);
     }
 
+    /** Opens the phone's own folder picker, or goes back to the normal folder. */
+    private void chooseFolder(boolean pick) {
+        if (!pick) {
+            useFolder("", "");
+            return;
+        }
+        // Starts in the phone's storage. "Downloads" in the picker's menu is only a view of it.
+        Uri start = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Download");
+        Intent choose = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).putExtra(DocumentsContract.EXTRA_INITIAL_URI, start);
+        try {
+            startActivityForResult(choose, PICK_FOLDER);
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, R.string.error_no_picker, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void folderPicked(Uri tree) {
+        if (!ChosenFolder.isUsable(tree)) {
+            Toast.makeText(this, R.string.error_folder, Toast.LENGTH_LONG).show();
+            return;
+        }
+        ChosenFolder.keep(this, tree);
+        useFolder(tree.toString(), ChosenFolder.label(this, tree));
+    }
+
+    private void useFolder(String folder, String label) {
+        Engine.folder.accept(folder, label);
+        if (owns(web.getUrl())) web.evaluateJavascript("dispatchEvent(new CustomEvent('electromagnet:folder'))", null);
+    }
+
     /** Opens a finished file in the app you choose. */
     private void openFile(String path) {
         Uri uri = FilesProvider.uriFor(this, path);
@@ -282,6 +316,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
+        if (code == PICK_FOLDER && result == RESULT_OK && data != null) folderPicked(data.getData());
         if (code != PICK_FILE || fileCallback == null) return;
         fileCallback.onReceiveValue(result == RESULT_OK && data != null && data.getData() != null ? new Uri[]{data.getData()} : null);
         fileCallback = null;

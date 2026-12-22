@@ -1,6 +1,6 @@
 """Downloads a few legal, popular torrents with one engine and prints how fast it went.
    race.py NAME COMMAND...   (the engine's settings come from the environment)"""
-import http.cookiejar, json, os, re, subprocess, sys, tempfile, time, urllib.request
+import concurrent.futures, http.cookiejar, json, os, re, subprocess, sys, tempfile, time, urllib.parse, urllib.request
 
 NAME, COMMAND = sys.argv[1], sys.argv[2:]
 SECONDS = 45
@@ -36,7 +36,29 @@ torrents = {
     'Big Buck Bunny (bare magnet)': lambda: 'magnet:?xt=urn:btih:dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c',
 }
 
-for label, get in torrents.items():
+
+def searches(api, web):
+    """How long results take, and then the first pictures, six at a time as a phone does."""
+    for words in ('nosferatu', 'charlie chaplin', 'jazz', 'sherlock holmes'):
+        begin = time.time()
+        try:
+            found = api('search?' + urllib.parse.urlencode({'q': words, 'kind': 'all'}))['results']
+        except OSError as e:
+            print(f'{NAME:5} search {words:23} failed: {e}')
+            continue
+        listed, begin = time.time() - begin, time.time()
+
+        def picture(item):
+            try:
+                return len(web.open('http://127.0.0.1:8899/api/search/cover?' + urllib.parse.urlencode({'id': item['id']}), timeout=30).read()) > 0
+            except OSError:
+                return False
+        with concurrent.futures.ThreadPoolExecutor(6) as pool:
+            shown = sum(pool.map(picture, found[:18]))
+        print(f'{NAME:5} search {words:23} {len(found)} results in {listed:.2f} s, {shown} pictures in {time.time() - begin:.2f} s', flush=True)
+
+
+for label, get in {'Search': lambda: None, **torrents}.items():
     try:
         what = get()
     except Exception as e:
@@ -60,15 +82,18 @@ for label, get in torrents.items():
                     break
                 except (OSError, ValueError, KeyError):
                     time.sleep(.1)
+            if what is None:
+                searches(api, web)
+                continue
             begin = time.time()
             api('torrents', {'magnet': what}) if isinstance(what, str) else api('torrents', what, 'application/x-bittorrent')
             first = done = None
-            at, top = {}, 0
+            at, top, met = {}, 0, 0
             while time.time() - begin < SECONDS:
                 t = api('torrents')['torrents'][0]
                 now, have = time.time() - begin, t['downloaded']
                 first = first or (have and now)
-                top = max(top, t['downloadSpeed'])
+                top, met = max(top, t['downloadSpeed']), max(met, t['peers'])
                 for mark in (10, 20, 45):
                     if now >= mark - .6:
                         at.setdefault(mark, have)
@@ -78,7 +103,8 @@ for label, get in torrents.items():
                 time.sleep(.5)
             mb = lambda n: f'{n / 1e6:.0f} MB'
             print(f"{NAME:5} {label:30} first data {first and round(first, 1)} s, after 10 s {mb(at.get(10, have))}, 20 s {mb(at.get(20, have))}, "
-                  f"end {mb(have)}, top {top / 1e6:.0f} MB/s, {t['peers']} peers, {t['status']}" + (f', finished in {done:.1f} s' if done else ''), flush=True)
+                  f"end {mb(have)}, top {top / 1e6:.0f} MB/s, at most {met} peers, "
+                  f"{t.get('seedsKnown')} seeds and {t.get('leechersKnown')} leechers known, {t['status']}" + (f', finished in {done:.1f} s' if done else ''), flush=True)
         except Exception as e:
             log.seek(0)
             print(f'{NAME:5} {label:30} failed: {e}\n{log.read()[-800:]}')

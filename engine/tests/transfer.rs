@@ -11,6 +11,7 @@ use std::time::Duration;
 use common::{Phone, noise, request, torrent};
 use electromagnet::http::Http;
 use electromagnet::meta::Meta;
+use electromagnet::storage::{Picker, Place};
 use electromagnet::server::Config;
 use librqbit::{AddTorrent, AddTorrentOptions, ListenerOptions, Session, SessionOptions, SessionPersistenceConfig};
 use serde_json::{Value, json};
@@ -245,6 +246,11 @@ async fn a_magnet_link_that_leads_outside_the_folder_is_blocked() {
 /// A web server that everything on the pretend internet leads to.
 /// `busy` counts the most requests that were waiting at the same time.
 async fn slow_web(root: &Path, sent: Arc<AtomicU64>, damaged: bool, delay: Duration, busy: Arc<AtomicU64>) -> Http {
+    any_web(root, sent, damaged, delay, busy, usize::MAX).await
+}
+
+/// This one hangs up after sending `most` bytes of an answer.
+async fn any_web(root: &Path, sent: Arc<AtomicU64>, damaged: bool, delay: Duration, busy: Arc<AtomicU64>, most: usize) -> Http {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let at = listener.local_addr().unwrap();
     let root = root.to_owned();
@@ -278,9 +284,13 @@ async fn slow_web(root: &Path, sent: Arc<AtomicU64>, damaged: bool, delay: Durat
                     let range = text.lines().find_map(|l| l.strip_prefix("range: bytes=")).unwrap();
                     let (from, to) = range.split_once('-').unwrap();
                     let part = &body[from.parse().unwrap()..=to.trim().parse::<usize>().unwrap()];
-                    sent.fetch_add(part.len() as u64, Ordering::Relaxed);
                     stream.write_all(format!("HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\n\r\n", part.len()).as_bytes()).await?;
-                    stream.write_all(part).await?;
+                    let now = &part[..part.len().min(most)];
+                    sent.fetch_add(now.len() as u64, Ordering::Relaxed);
+                    stream.write_all(now).await?;
+                    if now.len() < part.len() {
+                        return Ok(());
+                    }
                 }
                 std::io::Result::Ok(())
             });
@@ -328,6 +338,20 @@ async fn a_slow_web_seed_is_asked_for_several_pieces_at_once() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_web_seed_that_keeps_hanging_up_is_continued_not_started_over() {
+    let demo = demo(&["http://files.example.org/items/"]);
+    let (_session, _, folder) = someone(&demo, None).await;
+    let sent = Arc::new(AtomicU64::new(0));
+    // Pieces are 64 KB here, so each takes two goes, with a second in between.
+    let phone = online(any_web(folder.path(), sent.clone(), false, Duration::ZERO, Default::default(), 50_000).await, vec![]).await;
+    phone.upload(&demo.bytes).await;
+    phone.until(&demo.meta.hash, done).await;
+    assert_files(&phone, &demo);
+    let (sent, size) = (sent.load(Ordering::Relaxed), demo.meta.length);
+    assert!(sent < size + size / 10, "{sent} bytes for {size}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_damaged_web_seed_is_left_out_and_people_fill_the_gap() {
     let demo = demo(&["http://files.example.org/items/"]);
     let (_session, peer, folder) = someone(&demo, Some(200_000)).await;
@@ -346,7 +370,7 @@ async fn web_trackers_are_only_reached_through_the_guard() {
     let log = asked.clone();
     let http = Http::pretending(Arc::new(move |url| {
         log.lock().push(url.clone());
-        let mut body = b"d8:intervali60e5:peers6:".to_vec();
+        let mut body = b"d8:completei340e10:incompletei52e8:intervali60e5:peers6:".to_vec();
         body.extend([127, 0, 0, 1]);
         body.extend(peer.port().to_be_bytes());
         body.push(b'e');
@@ -355,8 +379,9 @@ async fn web_trackers_are_only_reached_through_the_guard() {
     let phone = online(http, vec![]).await;
     let magnet = format!("magnet:?xt=urn:btih:{}&tr=https%3A%2F%2Ftracker.example.org%2Fannounce%3Fkey%3D1", demo.meta.hash);
     phone.send("POST", "/api/torrents", json!({ "magnet": magnet })).await;
-    phone.until(&demo.meta.hash, done).await;
+    let there = phone.until(&demo.meta.hash, done).await;
     assert_files(&phone, &demo);
+    assert_eq!((there["seedsKnown"].as_u64(), there["leechersKnown"].as_u64()), (Some(340), Some(52)), "as the tracker says");
     phone.app.engine.close().await; // saves the list
     let asked = asked.lock();
     let hash: String = (0..20).map(|i| format!("%{}", &demo.meta.hash[i * 2..i * 2 + 2])).collect();
@@ -370,4 +395,111 @@ async fn web_trackers_are_only_reached_through_the_guard() {
 fn the_resume_folder_uses_the_library_format() {
     // Compiles only while the library still remembers progress this way.
     let _ = SessionPersistenceConfig::Json { folder: None };
+}
+
+// ---------- where files are saved ----------
+
+#[tokio::test(flavor = "multi_thread")]
+async fn files_that_are_something_else_are_never_overwritten() {
+    let demo = demo(&[]);
+    let (_session, peer, _keep) = someone(&demo, None).await;
+    let phone = phone_with_peer(peer).await;
+    let hash = demo.meta.hash.as_str();
+    let mine = noise(3_000_001, 77);
+    std::fs::create_dir_all(phone.file("Demo Film")).unwrap();
+    std::fs::write(phone.file("Demo Film/film.mp4"), &mine).unwrap();
+    // One that can't be opened at all, like those of an earlier installation on Android.
+    std::fs::create_dir_all(phone.file("Demo Film (2)/film.mp4")).unwrap();
+
+    phone.upload(&demo.bytes).await;
+    let there = phone.until(hash, done).await;
+    assert_eq!(there["files"][0]["path"], "Demo Film (3)/film.mp4");
+    assert!(std::fs::read(phone.file("Demo Film/film.mp4")).unwrap() == mine);
+    assert!(std::fs::read(phone.file("Demo Film (3)/film.mp4")).unwrap() == demo.film);
+
+    // It stays that way after a restart, and only its own files are deleted.
+    phone.app.engine.close().await;
+    let config = with_peer(&phone.folder, peer);
+    let phone = Phone::start(phone.folder.clone(), config).await;
+    let there = phone.until(hash, done).await;
+    assert_eq!(there["files"][0]["path"], "Demo Film (3)/film.mp4");
+    phone.send("DELETE", &format!("/api/torrents/{hash}?deleteFiles=1"), json!({})).await;
+    assert!(!phone.file("Demo Film (3)").exists() && phone.file("Demo Film/film.mp4").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_earlier_download_is_recognised_and_continued() {
+    let demo = demo(&[]);
+    let (_session, peer, _keep) = someone(&demo, None).await;
+    let phone = phone_with_peer(peer).await;
+    let hash = demo.meta.hash.as_str();
+    phone.upload(&demo.bytes).await;
+    phone.until(hash, done).await;
+    phone.send("DELETE", &format!("/api/torrents/{hash}"), json!({})).await;
+    // As if it had only got half way: the rest was never written.
+    let half = demo.film.len() / 2;
+    std::fs::write(phone.file("Demo Film/film.mp4"), [&vec![0; half][..], &demo.film[half..]].concat()).unwrap();
+    std::fs::remove_file(phone.file("Demo Film/art/cover.jpg")).unwrap();
+    phone.upload(&demo.bytes).await;
+    let there = phone.until(hash, done).await;
+    assert_eq!(there["files"][0]["path"], "Demo Film/film.mp4");
+    assert_files(&phone, &demo);
+}
+
+/// Stands in for the phone's system: "card" is a folder that can be pulled out.
+struct Card(std::path::PathBuf, AtomicU64);
+
+impl Picker for Card {
+    fn open(&self, folder: &str, path: &str, create: bool) -> std::io::Result<std::fs::File> {
+        if folder != "card" || self.1.load(Ordering::Relaxed) == 0 {
+            return Err(std::io::Error::from_raw_os_error(19));
+        }
+        Place::Downloads(self.0.clone()).open(path, create)
+    }
+
+    fn delete(&self, folder: &str, path: &str, is_folder: bool) {
+        assert_eq!(folder, "card");
+        let _ = if is_folder { std::fs::remove_dir(self.0.join(path)) } else { std::fs::remove_file(self.0.join(path)) };
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chosen_folder_is_used_and_may_be_missing() {
+    let demo = demo(&[]);
+    let (_session, peer, _keep) = someone(&demo, None).await;
+    let folder = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let card = Arc::new(Card(outside.path().to_owned(), AtomicU64::new(0)));
+    let config = Config { picker: Some(card.clone()), ..with_peer(&folder, peer) };
+    let phone = Phone::start(folder.into(), config).await;
+    let hash = demo.meta.hash.as_str();
+    // Only the app can choose a folder. A web page, even signed in, can't.
+    let settings = phone.send("POST", "/api/settings", json!({ "folder": { "id": "card", "label": "x" }, "downloadDir": "/etc" })).await.json();
+    assert_eq!(settings["ownFolder"], false);
+    phone.app.engine.choose_folder("card", "Memory card/Films");
+    let settings = phone.get("/api/settings").await.json();
+    assert_eq!((settings["downloadDir"].as_str(), settings["ownFolder"].as_bool()), (Some("Memory card/Films"), Some(true)));
+
+    // The card isn't there. It says so, and works once it is back.
+    phone.upload(&demo.bytes).await;
+    let failed = phone.until(hash, |t| t["status"] == "error").await;
+    assert!(failed["error"].as_str().unwrap().contains("memory card"), "{}", failed["error"]);
+    card.1.store(1, Ordering::Relaxed);
+    phone.send("POST", &format!("/api/torrents/{hash}/resume"), json!({})).await;
+    let there = phone.until(hash, done).await;
+    assert_eq!(there["folder"], "card");
+    assert!(std::fs::read(outside.path().join("Demo Film/film.mp4")).unwrap() == demo.film);
+    assert!(!phone.file("Demo Film").exists(), "nothing in the normal folder");
+    assert!(phone.get(&format!("/api/torrents/{hash}/files/0")).await.body == demo.film);
+
+    // Later torrents can go elsewhere, but this one stays, also after a restart.
+    phone.app.engine.choose_folder("", "");
+    phone.app.engine.close().await;
+    let config = Config { picker: Some(card.clone()), ..with_peer(&phone.folder, peer) };
+    let phone = Phone::start(phone.folder.clone(), config).await;
+    assert_eq!(phone.until(hash, done).await["folder"], "card");
+    assert_eq!(phone.get("/api/settings").await.json()["ownFolder"], false);
+    std::fs::write(outside.path().join("mine.txt"), "x").unwrap();
+    phone.send("DELETE", &format!("/api/torrents/{hash}?deleteFiles=1"), json!({})).await;
+    assert!(!outside.path().join("Demo Film").exists() && outside.path().join("mine.txt").exists());
 }

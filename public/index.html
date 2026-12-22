@@ -127,7 +127,7 @@
     <div id="detail-progress" class="progress">
       <div class="progress-top">
         <span id="detail-percent" class="progress-percent"></span>
-        <span id="detail-left" class="soft"></span>
+        <span class="progress-side"><span id="detail-amount"></span><span id="detail-left" class="soft"></span></span>
       </div>
       <div id="detail-pieces" class="pieces" aria-hidden="true"></div>
       <p id="detail-piece-note" class="soft"></p>
@@ -200,7 +200,12 @@
     <button id="pair-new" class="secondary" type="button">Get a pairing code</button>
 
     <h3 class="section">Saved to</h3>
-    <p id="settings-dir" class="soft path"></p>
+    <p id="settings-dir" class="path"></p>
+    <div id="folder-tools" hidden>
+      <a id="folder-pick" class="secondary" href="electromagnet-folder:pick">Change folder</a>
+      <a id="folder-normal" class="quiet" href="electromagnet-folder:normal" hidden>Use the normal folder again</a>
+      <p class="soft fine">For new torrents. The ones in your list stay where they are.</p>
+    </div>
     <button id="sign-out" class="line danger" type="button">Sign out of this device</button>
     <a id="stay-on" class="line" href="electromagnet-background:" hidden><span>Keep running in the background</span><span data-icon="chevron" aria-hidden="true"></span></a>
     <button id="open-licences" class="line" type="button">Licences</button>

@@ -23,6 +23,7 @@ ADB = os.path.join(os.environ.get('ANDROID_HOME', ''), 'platform-tools/adb')
 SLOW = float(os.environ.get('SLOW', 1))  # for emulators without hardware help
 LIMIT = 150_000  # bytes a second, so there is time to test
 web = None
+PICKED = {}
 
 
 def adb(*args, ok=True, time_limit=120):
@@ -139,6 +140,30 @@ def ready():
     wait('the storage is there', lambda: 'Download' in shell('ls /sdcard', ok=False), 120)
 
 
+def check_files(torrent, folder):
+    for file in torrent['files']:
+        size = shell(f"stat -c %s '{folder}/" + file['path'].replace("'", "'\\''") + "'")
+        assert int(size) == file['length'], file
+
+
+def install_and_start():
+    adb('install', '-r', sys.argv[1], time_limit=300)
+    if int(shell('getprop ro.build.version.sdk')) >= 33:
+        shell(f'pm grant {APP} android.permission.POST_NOTIFICATIONS')
+    shell(f'dumpsys deviceidle whitelist +{APP}')
+    shell(f'am start -W -n {APP}/.MainActivity')
+    wait('the engine starts', engine, 90)
+
+
+def again():
+    """Adds the same torrent as before."""
+    if len(sys.argv) > 2:
+        with open(sys.argv[2], 'rb') as file:
+            api('torrents', file.read(), kind='application/x-bittorrent')
+    else:
+        api('search', {'id': PICKED['id'], 'title': PICKED['title'], 'source': PICKED.get('source') or ''})
+
+
 def main():
     ready()
     adb('uninstall', APP, ok=False)
@@ -163,6 +188,7 @@ def main():
         found = api('search?kind=video&q=nosferatu')['results']
         pick = min((r for r in found if (r.get('size') or 0) > 60_000_000), key=lambda r: r['size'])
         print(f'    {len(found)} results, picked {pick["title"]} ({pick["size"] // 1_000_000} MB)')
+        PICKED.update(pick)
         api('search', {'id': pick['id'], 'title': pick['title'], 'source': pick.get('source') or ''})
         passed('search and add, from the real Internet Archive')
     wait('the download starts', lambda: state()['downloaded'] > 0, 120)
@@ -230,11 +256,9 @@ def main():
     wait('the phone may sleep again', lambda: not in_foreground() and 'electromagnet:download' not in shell('dumpsys power | grep -A20 "Wake Locks"', ok=False), 30)
     passed('it finishes in the background, says so, and lets the phone sleep')
 
-    torrent = api(f'torrents/{state()["infoHash"]}')
     folder = '/sdcard/Download/ElectroMagnet' if version >= 30 else f'/sdcard/Android/data/{APP}/files/Download'
-    for file in torrent['files']:
-        size = shell(f"stat -c %s '{folder}/" + file['path'].replace("'", "'\\''") + "'")
-        assert int(size) == file['length'], file
+    torrent = api(f'torrents/{state()["infoHash"]}')
+    check_files(torrent, folder)
     passed(f'all {len(torrent["files"])} files are in Downloads')
 
     shell(f'am start -W -n {APP}/.MainActivity')
@@ -245,6 +269,40 @@ def main():
     wait('it is gone', lambda: not api('torrents')['torrents'], 20)
     wait('the files are gone', lambda: not shell(f'find {folder} -type f', ok=False), 20)
     passed('remove and delete files')
+
+    # A folder of your own, chosen with the phone's picker.
+    shell('mkdir -p /sdcard/Download/Films')
+    tap('Settings')
+    tap('Change folder')
+    tap('Films')
+    tap('(?i:use this folder|allow access to .*)')
+    if version < 30 or wait('it asks for permission', lambda: find('(?i:allow)'), 20):
+        tap('(?i:allow)')
+    wait('the folder is used', lambda: api('settings')['downloadDir'] == 'Download/Films', 30)
+    again()
+    wait('it finishes there', lambda: state()['status'] == 'seeding', 400)
+    check_files(api(f'torrents/{state()["infoHash"]}'), '/sdcard/Download/Films')
+    passed('downloads go to a chosen folder')
+    api('torrents/' + state()['infoHash'] + '?deleteFiles=1', method='DELETE')
+    wait('those files are gone too', lambda: not shell('find /sdcard/Download/Films -type f', ok=False), 20)
+    assert shell('ls -d /sdcard/Download/Films'), 'the chosen folder itself stays'
+    passed('and are deleted from it')
+
+    # Installed anew: files of the earlier installation are still there, but can't be touched.
+    shell(f'am start -W -n {APP}/.MainActivity')
+    api('settings', {'downloadLimit': LIMIT})
+    install_and_start()
+    again()
+    wait('some of it is there', lambda: state()['progress'] > .05, 120)
+    adb('uninstall', APP)
+    install_and_start()
+    again()
+    wait('it downloads again', lambda: state()['progress'] > .05, 120)
+    assert state()['error'] is None, state()
+    path = api(f'torrents/{state()["infoHash"]}')['files'][0]['path']
+    print(f'    saved as {path}')
+    assert version < 30 or ' (2)' in path, path
+    passed('works after uninstalling and installing it again')
     print('ALL PASSED')
 
 

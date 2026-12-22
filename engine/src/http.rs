@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 use std::io;
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -26,9 +26,15 @@ use url::Url;
 use crate::text::is_private_ip;
 
 const MAX_REDIRECTS: usize = 4;
+const SMALL: usize = 64 * 1024;
+const ANSWER_TIME: Duration = Duration::from_secs(30);
 const CONNECT_TIME: Duration = Duration::from_secs(10);
 const KEEP_FOR: Duration = Duration::from_secs(20);
-const KEEP_PER_HOST: usize = 4;
+const KEEP_PER_HOST: usize = 8;
+/// How long nothing may arrive before a connection counts as dead.
+const SILENCE: Duration = Duration::from_secs(20);
+/// Before the next address is tried as well. Many networks have IPv6 addresses that lead nowhere.
+const NEXT_ADDRESS: Duration = Duration::from_millis(250);
 
 type Dial = Arc<dyn Fn(String, u16) -> BoxFuture<'static, io::Result<TcpStream>> + Send + Sync>;
 type Sender = SendRequest<Empty<Bytes>>;
@@ -92,9 +98,40 @@ pub fn guarded(blocked: fn(IpAddr) -> bool) -> Dial {
             if found.is_empty() || found.iter().any(|a| blocked(a.ip())) {
                 return Err(io::Error::new(io::ErrorKind::PermissionDenied, "private address"));
             }
-            TcpStream::connect(&found[..]).await
+            quickest(found).await
         })
     })
+}
+
+/// Connects to whichever address answers first, giving each a short head start.
+async fn quickest(found: Vec<SocketAddr>) -> io::Result<TcpStream> {
+    // Take turns between the two kinds of address, starting with the preferred one.
+    let first = found[0].is_ipv6();
+    let (same, other): (Vec<_>, Vec<_>) = found.into_iter().partition(|a| a.is_ipv6() == first);
+    let mut turns = Vec::new();
+    for i in 0..same.len().max(other.len()) {
+        turns.extend(same.get(i).into_iter().chain(other.get(i)).copied());
+    }
+    let mut tries = tokio::task::JoinSet::new();
+    let mut turns = turns.into_iter();
+    let mut last = io::Error::from(io::ErrorKind::NotConnected);
+    if let Some(address) = turns.next() {
+        tries.spawn(TcpStream::connect(address));
+    }
+    loop {
+        tokio::select! {
+            done = tries.join_next() => match done {
+                Some(Ok(Ok(stream))) => return Ok(stream),
+                Some(Ok(Err(e))) => last = e,
+                Some(Err(_)) => {}
+                None => return Err(last),
+            },
+            () = tokio::time::sleep(NEXT_ADDRESS), if turns.len() > 0 => {}
+        }
+        if let Some(address) = turns.next() {
+            tries.spawn(TcpStream::connect(address));
+        }
+    }
 }
 
 impl Default for Http {
@@ -119,10 +156,18 @@ impl Http {
     }
 
     pub async fn get(&self, ask: Ask<'_>) -> Result<Reply, Failure> {
-        tokio::time::timeout(ask.time, self.follow(&ask)).await.unwrap_or_else(|_| Err(network("took too long")))
+        let mut body = Vec::new();
+        let mut reply = self.stream(ask, &mut |_, data| body.extend_from_slice(&data)).await?;
+        reply.body = body;
+        Ok(reply)
     }
 
-    async fn follow(&self, ask: &Ask<'_>) -> Result<Reply, Failure> {
+    /// Hands over the answer as it arrives, with its status, instead of all at once.
+    pub async fn stream(&self, ask: Ask<'_>, each: &mut (dyn FnMut(u16, Bytes) + Send)) -> Result<Reply, Failure> {
+        tokio::time::timeout(ask.time, self.follow(&ask, each)).await.unwrap_or_else(|_| Err(network("took too long")))
+    }
+
+    async fn follow(&self, ask: &Ask<'_>, each: &mut (dyn FnMut(u16, Bytes) + Send)) -> Result<Reply, Failure> {
         let mut url = ask.url.clone();
         for _ in 0..=MAX_REDIRECTS {
             if !(ask.allowed)(&url) {
@@ -141,12 +186,18 @@ impl Http {
                 if body.len() > ask.max_bytes {
                     return Err(Failure::TooLarge);
                 }
-                return Ok(Reply { status, kind: header("content-type").unwrap_or("").to_owned(), body, url });
+                let kind = header("content-type").unwrap_or("").to_owned();
+                each(status, body.into());
+                return Ok(Reply { status, kind, body: Vec::new(), url });
             }
             let (response, sender, key) = self.send(&url, ask.range).await?;
             let status = response.status().as_u16();
             let location = response.headers().get(LOCATION).and_then(|v| v.to_str().ok());
             if let Some(next) = redirect(status, location, &url)? {
+                // What a redirect says besides doesn't matter, but the connection can be used again.
+                if read(response, SMALL, &mut |_| {}).await.is_ok() {
+                    self.keep(key, sender);
+                }
                 url = next;
                 continue;
             }
@@ -154,9 +205,9 @@ impl Http {
                 return Err(Failure::Status(status));
             }
             let kind = response.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("").to_owned();
-            let body = read(response, ask.max_bytes).await?;
+            read(response, ask.max_bytes, &mut |data| each(status, data)).await?;
             self.keep(key, sender);
-            return Ok(Reply { status, kind, body, url });
+            return Ok(Reply { status, kind, body: Vec::new(), url });
         }
         Err(Failure::Refused("too many redirects".into()))
     }
@@ -180,7 +231,7 @@ impl Http {
         // A connection kept from earlier may have been closed by the other side.
         while let Some(mut sender) = self.reuse(&key) {
             if sender.ready().await.is_ok()
-                && let Ok(response) = sender.send_request(request()?).await
+                && let Ok(Ok(response)) = tokio::time::timeout(ANSWER_TIME, sender.send_request(request()?)).await
             {
                 return Ok((response, sender, key));
             }
@@ -188,7 +239,7 @@ impl Http {
         let mut sender = tokio::time::timeout(CONNECT_TIME, self.connect(host, port, secure))
             .await
             .unwrap_or_else(|_| Err(network("could not connect in time")))?;
-        let response = sender.send_request(request()?).await.map_err(network)?;
+        let response = tokio::time::timeout(ANSWER_TIME, sender.send_request(request()?)).await.map_err(|_| network("no answer"))?.map_err(network)?;
         Ok((response, sender, key))
     }
 
@@ -238,16 +289,42 @@ fn redirect(status: u16, location: Option<&str>, from: &Url) -> Result<Option<Ur
     }
 }
 
-async fn read(response: Response<hyper::body::Incoming>, max: usize) -> Result<Vec<u8>, Failure> {
+async fn read(response: Response<hyper::body::Incoming>, max: usize, each: &mut (dyn FnMut(Bytes) + Send)) -> Result<(), Failure> {
     let mut body = response.into_body();
-    let mut out = Vec::new();
-    while let Some(frame) = body.frame().await {
+    let mut length = 0;
+    while let Some(frame) = tokio::time::timeout(SILENCE, body.frame()).await.map_err(|_| network("went silent"))? {
         if let Ok(data) = frame.map_err(network)?.into_data() {
-            if out.len() + data.len() > max {
+            length += data.len();
+            if length > max {
                 return Err(Failure::TooLarge);
             }
-            out.extend_from_slice(&data);
+            each(data);
         }
     }
-    Ok(out)
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn an_address_that_leads_nowhere_costs_little_time() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let good = listener.local_addr().unwrap();
+        // This one never answers: its queue is full and nobody is taking from it.
+        let socket = tokio::net::TcpSocket::new_v4().unwrap();
+        socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let silent = socket.local_addr().unwrap();
+        let _full = socket.listen(0).unwrap();
+        let _waiting: Vec<_> = (0..4).map(|_| tokio::spawn(TcpStream::connect(silent))).collect();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+
+        let begin = Instant::now();
+        assert_eq!(quickest(vec![silent, good]).await.unwrap().peer_addr().unwrap(), good);
+        assert!(begin.elapsed() < Duration::from_secs(1), "{:?}", begin.elapsed());
+        // One that refuses costs nothing at all.
+        drop(listener);
+        assert!(quickest(vec![good]).await.is_err());
+    }
 }

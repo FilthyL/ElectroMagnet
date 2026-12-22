@@ -9,6 +9,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.util.function.BiConsumer;
 import java.util.function.Supplier;
 
 /**
@@ -21,6 +22,7 @@ final class Engine {
     /** Where to reach the engine: {port, key}, or {error}. Null while it is starting. */
     static volatile JSONObject ready;
     static volatile Supplier<String> activity = () -> null;
+    static volatile BiConsumer<String, String> folder = (id, label) -> {};
 
     private Engine() {}
 
@@ -29,17 +31,33 @@ final class Engine {
 
     private static native String activity();
 
+    /** New torrents go to this folder from now on. An empty one means the normal folder. */
+    static native void choose(String folder, String label);
+
+    private static Context app;
+
+    // The next two are called by the engine, for files in a chosen folder.
+
+    static int open(String folder, String path, boolean create) {
+        return ChosenFolder.open(app, folder, path, create);
+    }
+
+    static int delete(String folder, String path, boolean isFolder) {
+        return ChosenFolder.delete(app, folder, path, isFolder);
+    }
+
     /** Starts the engine once. It then runs for as long as Android keeps the app alive. */
     static synchronized void start(Context context) {
         if (started) return;
         started = true;
-        Context app = context.getApplicationContext();
+        app = context.getApplicationContext();
         new Thread(() -> {
             JSONObject answer;
             try {
                 System.loadLibrary("electromagnet");
                 answer = parse(begin(new File(app.getNoBackupFilesDir(), "data").getPath(), downloads(app).getPath()));
                 activity = Engine::activity;
+                folder = Engine::choose;
             } catch (LinkageError e) {
                 Log.e("engine", "could not start", e);
                 answer = parse("{\"error\":\"could not start\"}");

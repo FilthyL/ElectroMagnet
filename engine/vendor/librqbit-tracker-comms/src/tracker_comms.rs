@@ -114,6 +114,39 @@ fn is_allowed(addr: &SocketAddr) -> bool {
     ADDRESS_FILTER.get().is_none_or(|allowed| allowed(addr.ip()))
 }
 
+type Swarms = std::collections::HashMap<Id20, std::collections::HashMap<String, (u32, u32)>>;
+// ElectroMagnet: how many seeders and leechers each tracker says a torrent has.
+static SWARMS: std::sync::LazyLock<std::sync::Mutex<Swarms>> = std::sync::LazyLock::new(Default::default);
+
+/// ElectroMagnet: anything above this is nonsense.
+const MAX_SWARM: u64 = 9_999_999;
+
+fn swarms() -> std::sync::MutexGuard<'static, Swarms> {
+    SWARMS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn note_swarm(info_hash: Id20, tracker: &str, seeders: u64, leechers: u64) {
+    if seeders > MAX_SWARM || leechers > MAX_SWARM {
+        return;
+    }
+    swarms().entry(info_hash).or_default().insert(tracker.to_owned(), (seeders as u32, leechers as u32));
+}
+
+/// ElectroMagnet: the most seeders and leechers any tracker reported. They are
+/// not added up, because people are usually known to several trackers.
+pub fn swarm(info_hash: &str) -> Option<(u32, u32)> {
+    let swarms = swarms();
+    let known = swarms.get(&info_hash.parse().ok()?)?;
+    Some((known.values().map(|n| n.0).max()?, known.values().map(|n| n.1).max()?))
+}
+
+/// ElectroMagnet: when a torrent is removed.
+pub fn forget_swarm(info_hash: &str) {
+    if let Ok(info_hash) = info_hash.parse() {
+        swarms().remove(&info_hash);
+    }
+}
+
 async fn udp_tracker_to_socket_addrs(
     host: url::Host<&str>,
     port: u16,
@@ -290,7 +323,7 @@ impl TrackerComms {
             no_peer_id: false,
             event,
             ip: None,
-            numwant: None,
+            numwant: Some(200), // ElectroMagnet
             key: Some(self.key),
             trackerid: None,
         };
@@ -323,6 +356,7 @@ impl TrackerComms {
             })?
             .0;
 
+        note_swarm(self.info_hash, tracker_url.as_str(), response.complete, response.incomplete); // ElectroMagnet
         for peer in response.iter_peers() {
             self.tx.send(peer).await?;
         }
@@ -439,6 +473,7 @@ impl TrackerComms {
         match client.announce(addr, request).await {
             Ok(response) => {
                 trace!(len = response.addrs.len(), "received announce response");
+                note_swarm(self.info_hash, &addr.to_string(), response.seeders.into(), response.leechers.into()); // ElectroMagnet
                 for addr in response.addrs {
                     self.tx.send(addr).await.context("rx closed")?;
                 }

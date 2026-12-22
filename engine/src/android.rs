@@ -1,20 +1,60 @@
-//! The two calls the Android app makes: start, and what is going on.
+//! The three calls the Android app makes: start, what is going on, and which
+//! folder was chosen. And the two made to it, for files in such a folder.
 
 use std::ffi::CString;
+use std::fs::File;
+use std::io;
 use std::net::Ipv4Addr;
+use std::os::fd::FromRawFd;
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
-use jni::JNIEnv;
-use jni::objects::{JClass, JString};
+use jni::objects::{GlobalRef, JClass, JString};
+use jni::{JNIEnv, JavaVM};
 use jni::sys::jstring;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio::runtime::Runtime;
 
 use crate::server::{App, Config};
+use crate::storage::Picker;
 
 const PORT: u16 = 8787;
+
+/// Opens files in chosen folders by asking the app, which asks the phone.
+struct Java {
+    vm: JavaVM,
+    class: GlobalRef,
+}
+
+impl Java {
+    fn call(&self, name: &str, signature: &str, folder: &str, path: &str, flag: bool) -> io::Result<i32> {
+        let failed = |_: jni::errors::Error| io::Error::other("the app did not answer");
+        let mut env = self.vm.attach_current_thread().map_err(failed)?;
+        let result = env.with_local_frame(8, |env| {
+            let (folder, path) = (env.new_string(folder)?, env.new_string(path)?);
+            env.call_static_method(<&JClass>::from(self.class.as_obj()), name, signature, &[(&folder).into(), (&path).into(), flag.into()])?.i()
+        });
+        if env.exception_check().unwrap_or(false) {
+            let _ = env.exception_clear();
+        }
+        result.map_err(failed)
+    }
+}
+
+impl Picker for Java {
+    fn open(&self, folder: &str, path: &str, create: bool) -> io::Result<File> {
+        match self.call("open", "(Ljava/lang/String;Ljava/lang/String;Z)I", folder, path, create)? {
+            // SAFETY: the app gives up this file handle, so it is ours alone.
+            handle if handle >= 0 => Ok(unsafe { File::from_raw_fd(handle) }),
+            error => Err(io::Error::from_raw_os_error(-error)),
+        }
+    }
+
+    fn delete(&self, folder: &str, path: &str, is_folder: bool) {
+        let _ = self.call("delete", "(Ljava/lang/String;Ljava/lang/String;Z)I", folder, path, is_folder);
+    }
+}
 static RUNNING: OnceLock<(Runtime, Arc<App>)> = OnceLock::new();
 
 #[link(name = "log")]
@@ -29,10 +69,10 @@ pub fn log(message: &str) {
     }
 }
 
-fn start(data: PathBuf, downloads: PathBuf) -> anyhow::Result<Value> {
+fn start(data: PathBuf, downloads: PathBuf, picker: Option<Arc<dyn Picker>>) -> anyhow::Result<Value> {
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().thread_name("engine").build()?;
     let (app, port) = runtime.block_on(async {
-        let app = App::start(Config::new(data, downloads)).await?;
+        let app = App::start(Config { picker, ..Config::new(data, downloads) }).await?;
         // Only this phone can connect. Another app may already be using the port.
         let listener = match TcpListener::bind((Ipv4Addr::LOCALHOST, PORT)).await {
             Ok(listener) => listener,
@@ -53,10 +93,13 @@ fn give(env: &JNIEnv, value: &Value) -> jstring {
 
 /// Returns `{port, key}`, or `{error}`.
 #[unsafe(no_mangle)]
-extern "system" fn Java_app_electromagnet_Engine_begin(mut env: JNIEnv, _: JClass, data: JString, downloads: JString) -> jstring {
+extern "system" fn Java_app_electromagnet_Engine_begin(mut env: JNIEnv, class: JClass, data: JString, downloads: JString) -> jstring {
     let mut path = |text: &JString| env.get_string(text).map(|t| PathBuf::from(String::from(t)));
-    let ready = match (path(&data), path(&downloads)) {
-        (Ok(data), Ok(downloads)) => std::panic::catch_unwind(|| start(data, downloads)).unwrap_or_else(|_| Err(anyhow::anyhow!("crashed"))),
+    let (data, downloads) = (path(&data), path(&downloads));
+    let java = env.get_java_vm().and_then(|vm| Ok(Java { vm, class: env.new_global_ref(class)? })).ok();
+    let picker = java.map(|java| Arc::new(java) as Arc<dyn Picker>);
+    let ready = match (data, downloads) {
+        (Ok(data), Ok(downloads)) => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| start(data, downloads, picker))).unwrap_or_else(|_| Err(anyhow::anyhow!("crashed"))),
         _ => Err(anyhow::anyhow!("no folders")),
     };
     give(&env, &ready.unwrap_or_else(|e| {
@@ -70,4 +113,13 @@ extern "system" fn Java_app_electromagnet_Engine_begin(mut env: JNIEnv, _: JClas
 extern "system" fn Java_app_electromagnet_Engine_activity(env: JNIEnv, _: JClass) -> jstring {
     let status = RUNNING.get().and_then(|(_, app)| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| app.engine.status())).ok());
     status.map_or(std::ptr::null_mut(), |status| give(&env, &status))
+}
+
+/// New torrents go to this folder from now on. An empty `folder` means the normal one.
+#[unsafe(no_mangle)]
+extern "system" fn Java_app_electromagnet_Engine_choose(mut env: JNIEnv, _: JClass, folder: JString, label: JString) {
+    let mut text = |text: &JString| env.get_string(text).map(String::from);
+    if let (Some((_, app)), Ok(folder), Ok(label)) = (RUNNING.get(), text(&folder), text(&label)) {
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| app.engine.choose_folder(&folder, &label)));
+    }
 }

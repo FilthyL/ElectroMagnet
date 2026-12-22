@@ -25,11 +25,15 @@ use crate::http::{Ask, Http};
 use crate::text::is_public_web;
 
 /// Public meeting points, added to public torrents that name few of their own. They speed up finding people.
-const TRACKERS: [&str; 4] = [
+const TRACKERS: [&str; 8] = [
     "udp://tracker.opentrackr.org:1337/announce",
     "udp://open.stealth.si:80/announce",
     "udp://tracker.torrent.eu.org:451/announce",
     "udp://exodus.desync.com:6969/announce",
+    "udp://open.demonii.com:1337/announce",
+    "udp://explodie.org:6969/announce",
+    "udp://tracker.dler.org:6969/announce",
+    "udp://tracker.qu.ax:6969/announce",
 ];
 const MAX_ANSWER: usize = 1024 * 1024;
 
@@ -96,6 +100,6 @@ fn real<B>(path: &str, request: &Request<B>) -> Option<Url> {
 /// The meeting points to use besides the torrent's own. A private torrent is
 /// only ever mentioned to its own tracker.
 pub fn more_trackers(own: &[String], private: bool) -> impl Iterator<Item = &'static str> {
-    let wanted = !private && own.len() < TRACKERS.len();
-    TRACKERS.into_iter().filter(move |t| wanted && !own.iter().any(|o| o == t))
+    let wanted = if private { 0 } else { TRACKERS.len().saturating_sub(own.len()) };
+    TRACKERS.into_iter().filter(|t| !own.iter().any(|o| o == t)).take(wanted)
 }

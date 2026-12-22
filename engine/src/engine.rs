@@ -25,7 +25,7 @@ use tokio::task::AbortHandle;
 use crate::auth::{now, private_folder, read_json, write_private};
 use crate::http::Http;
 use crate::meta::{File, Meta};
-use crate::storage::{self, Folder};
+use crate::storage::{NO_DEVICE, Picker, Place, Places};
 use crate::text::{Checked, InputError, Magnet, display_name, extension, is_info_hash, parse_magnet};
 use crate::trackers::{Trackers, more_trackers};
 use crate::webseed::WebSeeds;
@@ -35,6 +35,7 @@ type ManagedTorrentHandle = Arc<ManagedTorrent>;
 const MAX_TORRENTS: usize = 500;
 const MAX_RATE: f64 = 10.0 * 1024.0 * 1024.0 * 1024.0; // bytes/s; anything above is "unlimited"
 const MIN_RATE: u32 = 16 * 1024; // one block, the least that can be asked for at once
+const MAX_PEERS: usize = 200; // for each torrent
 const HISTORY_LENGTH: usize = 90; // seconds of download speed kept for the graph
 const MAP_CELLS: usize = 336; // squares in the piece map on the detail screen
 const MAX_COVER_BYTES: u64 = 4 * 1024 * 1024;
@@ -55,7 +56,18 @@ const KINDS: [(&str, &[&str]); 6] = [
     ("disc", &["iso", "img", "dmg"]),
 ];
 
+/// The folder new torrents go to, if one was chosen.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Choice {
+    /// How the phone's system calls it.
+    id: String,
+    /// How people call it.
+    label: String,
+}
+
 pub struct Config {
+    /// Opens folders chosen with the phone's folder picker.
+    pub picker: Option<Arc<dyn Picker>>,
     pub downloads: PathBuf,
     pub data: PathBuf,
     /// No finding of other people at all. Only used by tests.
@@ -79,6 +91,10 @@ struct Entry {
     length: u64,
     progress: f64,
     error: Option<String>,
+    /// The chosen folder it is saved in. Empty for the normal one.
+    folder: String,
+    /// Which copy of its name it is saved under. Decided when it first starts.
+    copy: Option<u32>,
     meta: Option<Arc<Meta>>,
     run: Option<Run>,
 }
@@ -97,6 +113,7 @@ struct State {
     entries: HashMap<String, Entry>,
     download_limit: i64,
     upload_limit: i64,
+    folder: Choice,
     history: VecDeque<u64>,
     runs: u64,
     changed: bool,
@@ -108,6 +125,7 @@ pub struct Engine {
     http: Arc<Http>,
     trackers: Trackers,
     state: Mutex<State>,
+    places: Places,
     /// Held while the library adds, pauses or removes something.
     gate: tokio::sync::Mutex<()>,
     covers: Semaphore,
@@ -187,6 +205,12 @@ impl Entry {
         let uploaded = ready.as_ref().map_or(0, |s| s.uploaded_bytes);
         let peers = live.map(|l| &l.snapshot.peer_stats);
         let extra = self.run.as_ref().and_then(|r| r.seeds.as_ref()).map_or(0, WebSeeds::extra);
+        // What the trackers say there is. People who are connected surely exist.
+        let known = librqbit_tracker_comms::swarm(&self.hash);
+        let (seeds, others) = peers.map_or((0, 0), |p| {
+            let seeds = (p.live_seeders as usize).saturating_sub(extra);
+            (seeds, (p.live as usize).saturating_sub(extra).saturating_sub(seeds))
+        });
         let files = self.files();
         // Only offered once the picture has fully arrived and been verified.
         let cover = ready.as_ref().and_then(|s| cover_index(files).filter(|c| s.file_progress.get(*c) == Some(&files[*c].length)));
@@ -201,8 +225,10 @@ impl Entry {
             "uploaded": uploaded,
             "downloadSpeed": down,
             "uploadSpeed": live.map_or(0, |l| speed(l.upload_speed.mbps)),
-            "peers": peers.map_or(0, |p| (p.live as usize).saturating_sub(extra)),
-            "seeds": peers.map_or(0, |p| (p.live_seeders as usize).saturating_sub(extra)),
+            "peers": seeds + others,
+            "seeds": seeds,
+            "seedsKnown": known.map(|(s, _)| (s as usize).max(seeds)),
+            "leechersKnown": known.map(|(_, l)| (l as usize).max(others)),
             "eta": (status == "downloading" && down > 0).then(|| self.length.saturating_sub(done).div_ceil(down.max(1)) * 1000),
             "ratio": (ready.is_some() && self.length > 0).then(|| round(uploaded as f64 / self.length as f64)),
             "addedAt": self.added,
@@ -223,11 +249,12 @@ impl Engine {
         // Links are followed once, here, so later paths can be compared.
         config.downloads = config.downloads.canonicalize()?;
         librqbit_tracker_comms::set_address_filter(|ip| !crate::text::is_private_ip(ip));
-        let session = match open_session(&config, false).await {
+        let places = Places::default();
+        let session = match open_session(&config, &places, false).await {
             Ok(session) => session,
             Err(e) => {
                 crate::log(&format!("no IPv6: {e:#}"));
-                open_session(&config, true).await?
+                open_session(&config, &places, true).await?
             }
         };
         let engine = Arc::new(Self {
@@ -235,6 +262,7 @@ impl Engine {
             session,
             http,
             config,
+            places,
             state: Mutex::new(State { download_limit: -1, upload_limit: -1, history: vec![0; HISTORY_LENGTH].into(), ..Default::default() }),
             gate: Default::default(),
             covers: Semaphore::new(3),
@@ -285,6 +313,7 @@ impl Engine {
             magnet: Some(magnet.link()),
             hash: magnet.hash,
             title,
+            folder: state.folder.id.clone(),
             added: now(),
             ..Default::default()
         };
@@ -383,11 +412,24 @@ impl Engine {
         if self.with_run(hash, id, |e| e.paused).unwrap_or(true) {
             return Ok(());
         }
+        let Some((folder, copy)) = self.with_run(hash, id, |e| (e.folder.clone(), e.copy)) else { return Ok(()) };
+        let place = self.place(&folder)?;
+        let (copy, meta) = match copy {
+            Some(copy) => (copy, meta),
+            None => {
+                let (place, plain) = (place.clone(), meta.clone());
+                let copy = tokio::task::spawn_blocking(move || place.free_copy(&plain)).await??;
+                let meta = Arc::new(meta.as_copy(copy));
+                self.with_run(hash, id, |e| (e.copy, e.meta) = (Some(copy), Some(meta.clone())));
+                (copy, meta)
+            }
+        };
+        self.places.set(hash, place.clone(), copy);
         // The library remembers what has arrived and only samples it afterwards.
         // Files that changed since then are checked completely.
-        let (root, files, resume) = (self.config.downloads.clone(), meta.clone(), self.resume_file(hash, "bitv"));
+        let (files, resume) = (meta.clone(), self.resume_file(hash, "bitv"));
         tokio::task::spawn_blocking(move || {
-            if storage::changed_since(&root, &files.files, &resume) {
+            if place.changed_since(&files.files, &resume) {
                 let _ = fs::remove_file(resume);
             }
         })
@@ -425,6 +467,14 @@ impl Engine {
             });
         }
         Ok(())
+    }
+
+    fn place(&self, folder: &str) -> anyhow::Result<Place> {
+        if folder.is_empty() {
+            return Ok(Place::Downloads(self.config.downloads.clone()));
+        }
+        let picker = self.config.picker.clone().ok_or_else(|| std::io::Error::from_raw_os_error(NO_DEVICE))?;
+        Ok(Place::Picked(folder.to_owned(), picker))
     }
 
     /// Where to ask for people who share a torrent.
@@ -491,7 +541,12 @@ impl Engine {
             return Err(InputError::new(409, "This torrent was blocked for safety and cannot be resumed."));
         }
         let _gate = self.gate.lock().await;
+        let folder = self.state.lock().folder.id.clone();
         let running = self.change(hash, |entry| {
+            // It never got to save anything, so it can still go to the folder chosen now.
+            if entry.copy.is_none() {
+                entry.folder.clone_from(&folder);
+            }
             entry.paused = false;
             entry.error = None;
             entry.run.is_some().then(|| entry.handle().cloned())
@@ -524,9 +579,11 @@ impl Engine {
         for file in [self.torrent_file(hash), self.resume_file(hash, "torrent"), self.resume_file(hash, "bitv")] {
             let _ = fs::remove_file(file);
         }
-        if let Some(meta) = entry.meta.clone().filter(|_| delete_files && !entry.is_blocked()) {
-            let root = self.config.downloads.clone();
-            let _ = tokio::task::spawn_blocking(move || storage::delete(&root, &meta.files)).await;
+        self.places.forget(hash);
+        librqbit_tracker_comms::forget_swarm(hash);
+        // Without a copy it never got as far as writing anything.
+        if let (Some(meta), Some(_), true, false, Ok(place)) = (entry.meta.clone(), entry.copy, delete_files, entry.is_blocked(), self.place(&entry.folder)) {
+            let _ = tokio::task::spawn_blocking(move || place.delete(&meta.files)).await;
         }
         Ok(())
     }
@@ -550,7 +607,18 @@ impl Engine {
 
     pub fn settings(&self) -> Value {
         let state = self.state.lock();
-        json!({ "downloadLimit": state.download_limit, "uploadLimit": state.upload_limit })
+        let normal = state.folder.id.is_empty();
+        let folder = if normal { self.config.downloads.to_string_lossy().into_owned() } else { state.folder.label.clone() };
+        json!({ "downloadLimit": state.download_limit, "uploadLimit": state.upload_limit, "downloadDir": folder, "ownFolder": !normal })
+    }
+
+    /// Where new torrents go from now on: a folder from the phone's picker, or
+    /// the normal one if `id` is empty. Only the app itself can call this, never
+    /// a web page.
+    pub fn choose_folder(&self, id: &str, label: &str) {
+        let mut state = self.state.lock();
+        state.folder = Choice { id: id.to_owned(), label: display_name(label).unwrap_or_default() };
+        state.changed = true;
     }
 
     pub fn change_settings(&self, input: &Value) -> Value {
@@ -603,6 +671,7 @@ impl Engine {
             let (have, count) = Api::new(self.session.clone(), None).api_dump_haves(entry.handle()?.id().into()).ok()?;
             Some(piece_map(count as usize, MAP_CELLS, |i| have.get(i).is_some_and(|b| *b)))
         });
+        detail["folder"] = json!(entry.folder);
         detail["torrentName"] = json!(entry.name);
         detail["magnet"] = json!(entry.magnet);
         detail["files"] = json!(files);
@@ -706,6 +775,8 @@ impl Engine {
         let Some(saved) = read_json(&self.config.data.join("state.json")) else { return };
         self.change_settings(&saved["settings"]);
         let mut state = self.state.lock();
+        let text = |key: &str| saved["settings"]["folder"][key].as_str().unwrap_or("").to_owned();
+        state.folder = Choice { id: text("id"), label: text("label") };
         for item in saved["torrents"].as_array().into_iter().flatten() {
             let Some(hash) = item["infoHash"].as_str().filter(|h| is_info_hash(h)) else { continue };
             let number = |key: &str| item[key].as_f64().filter(|n| *n > 0.0);
@@ -719,6 +790,9 @@ impl Engine {
                 magnet: item["magnet"].as_str().map(str::to_owned),
                 length: number("length").unwrap_or(0.0) as u64,
                 progress: number("progress").unwrap_or(0.0).min(1.0),
+                folder: item["folder"].as_str().unwrap_or("").to_owned(),
+                // Lists from before there were copies don't mention them.
+                copy: item["copy"].as_u64().map(|n| n as u32).or_else(|| self.resume_file(hash, "bitv").exists().then_some(0)),
                 ..Default::default()
             };
             if let Some(mut meta) = fs::read(self.torrent_file(hash)).ok().and_then(|b| Meta::read(&b).ok()).filter(|m| m.hash == hash) {
@@ -731,7 +805,7 @@ impl Engine {
                         meta.web_seeds = magnet.web_seeds;
                     }
                 }
-                entry.learn(Arc::new(meta));
+                entry.learn(Arc::new(meta.as_copy(entry.copy.unwrap_or(0))));
             }
             let paused = entry.paused;
             state.entries.insert(hash.to_owned(), entry);
@@ -770,13 +844,16 @@ impl State {
                 "magnet": e.magnet,
                 "length": e.length,
                 "progress": e.progress,
+                "folder": e.folder,
+                "copy": e.copy,
             })
         }).collect();
-        json!({ "version": 1, "settings": { "downloadLimit": self.download_limit, "uploadLimit": self.upload_limit }, "torrents": torrents })
+        let folder = json!({ "id": self.folder.id, "label": self.folder.label });
+        json!({ "version": 1, "settings": { "downloadLimit": self.download_limit, "uploadLimit": self.upload_limit, "folder": folder }, "torrents": torrents })
     }
 }
 
-async fn open_session(config: &Config, ipv4_only: bool) -> anyhow::Result<Arc<Session>> {
+async fn open_session(config: &Config, places: &Places, ipv4_only: bool) -> anyhow::Result<Arc<Session>> {
     let resume = config.data.join("resume");
     // The library remembers which pieces have arrived, so files aren't checked
     // in full at every start. Its own list isn't used: ours decides what runs.
@@ -796,10 +873,11 @@ async fn open_session(config: &Config, ipv4_only: bool) -> anyhow::Result<Arc<Se
             peer_opts: Some(PeerConnectionOptions { connect_timeout: Some(Duration::from_secs(5)), ..Default::default() }),
             ..Default::default()
         }),
-        default_storage_factory: Some(Folder { root: config.downloads.clone() }.boxed()),
+        default_storage_factory: Some(places.clone().boxed()),
         ratelimits: LimitsConfig::default(),
         runtime_worker_threads: Some(24),
         ipv4_only,
+        peer_limit: Some(MAX_PEERS),
         client_name_and_version: Some(concat!("ElectroMagnet ", env!("CARGO_PKG_VERSION")).to_owned()),
         ..Default::default()
     };
@@ -816,6 +894,10 @@ fn friendly(error: &str) -> String {
         "The disk is full."
     } else if error.contains("os error 13") || error.contains("Permission denied") || error.contains("os error 1)") {
         "No permission to write to the downloads folder."
+    } else if error.contains("os error 19)") {
+        "The folder it is saved in can’t be reached. If it is on a memory card, put that back. Otherwise choose the folder again in Settings."
+    } else if error.contains("os error 27)") {
+        "This memory card can’t hold files this large."
     } else {
         "Something went wrong with this torrent."
     };

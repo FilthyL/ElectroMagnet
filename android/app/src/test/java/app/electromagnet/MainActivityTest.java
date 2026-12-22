@@ -8,6 +8,7 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
+import android.app.Activity;
 import android.app.Application;
 import android.content.Context;
 import android.content.Intent;
@@ -30,12 +31,15 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowPowerManager;
+import org.robolectric.shadows.ShadowToast;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.nio.file.Files;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = {29, 34})
@@ -197,6 +201,52 @@ public class MainActivityTest {
         assertTrue(shadowOf(web).getWebViewClient().shouldOverrideUrlLoading(web, request("http://127.0.0.1:87870/")));
         assertTrue(shadowOf(web).getWebViewClient().shouldOverrideUrlLoading(web, request("https://example.com/")));
         assertFalse(shadowOf(web).getWebViewClient().shouldOverrideUrlLoading(web, request(BASE + "/")));
+    }
+
+    @Test
+    public void aFolderIsChosenWithThePhonesPicker() throws Exception {
+        List<String> chosen = new ArrayList<>();
+        Engine.folder = (id, label) -> chosen.add(id + " " + label);
+        ActivityController<MainActivity> c = open(new Intent(Intent.ACTION_MAIN));
+        engineIsReady("{\"port\":8787,\"key\":\"abc\"}");
+        MainActivity a = c.get();
+        WebView web = a.findViewById(R.id.web);
+        finishLoading(web);
+        assertTrue(shadowOf(web).getWebViewClient().shouldOverrideUrlLoading(web, request("electromagnet-folder:pick")));
+        Intent pick = shadowOf(a).getNextStartedActivity();
+        assertEquals(Intent.ACTION_OPEN_DOCUMENT_TREE, pick.getAction());
+
+        // Only the phone's own storage and memory cards will do.
+        shadowOf(a).receiveResult(pick, Activity.RESULT_OK, new Intent().setData(Uri.parse("content://cloud.example/tree/x")));
+        assertEquals(0, chosen.size());
+        assertEquals(a.getString(R.string.error_folder), ShadowToast.getTextOfLatestToast());
+
+        Uri tree = Uri.parse("content://com.android.externalstorage.documents/tree/primary%3AMovies%2FTorrents");
+        web.loadUrl(BASE + "/");
+        shadowOf(web).getWebViewClient().shouldOverrideUrlLoading(web, request("electromagnet-folder:pick"));
+        shadowOf(a).receiveResult(shadowOf(a).getNextStartedActivity(), Activity.RESULT_OK, new Intent().setData(tree));
+        assertEquals(List.of(tree + " Movies/Torrents"), chosen);
+        assertEquals(tree, a.getContentResolver().getPersistedUriPermissions().get(0).getUri());
+        assertTrue(shadowOf(web).getLastEvaluatedJavascript().contains("electromagnet:folder"));
+
+        shadowOf(web).getWebViewClient().shouldOverrideUrlLoading(web, request("electromagnet-folder:normal"));
+        assertEquals(" ", chosen.get(1));
+    }
+
+    @Test
+    public void memoryCardsAreCalledThat() {
+        Context app = RuntimeEnvironment.getApplication();
+        assertEquals("Memory card/Films", ChosenFolder.label(app, Uri.parse("content://com.android.externalstorage.documents/tree/1234-ABCD%3AFilms")));
+        assertEquals("Memory card", ChosenFolder.label(app, Uri.parse("content://com.android.externalstorage.documents/tree/1234-ABCD%3A")));
+    }
+
+    @Test
+    public void foldersThatWereNeverChosenCannotBeReached() {
+        Context app = RuntimeEnvironment.getApplication();
+        String folder = "content://com.android.externalstorage.documents/tree/primary%3ADocuments";
+        assertEquals(-android.system.OsConstants.ENODEV, ChosenFolder.open(app, folder, "a.txt", true));
+        assertThrows(FileNotFoundException.class, () -> ChosenFolder.read(app, folder, "a.txt"));
+        assertNull(FilesProvider.uriFor(app, folder + "\na.txt"));
     }
 
     private static WebResourceRequest request(String url) {

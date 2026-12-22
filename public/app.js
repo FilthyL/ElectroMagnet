@@ -84,6 +84,8 @@
     return `${v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1).replace('.0', '')} ${UNITS[i]}`
   }
   const speed = n => `${bytes(n)}/s`
+  // "312 MB of 4.3 GB": each amount in the unit that suits it.
+  const amount = (have, all) => `${bytes(have)} of ${bytes(all)}`
   function eta (ms) {
     if (!ms) return ''
     const s = Math.round(ms / 1000)
@@ -375,7 +377,10 @@
     })
   }
 
-  const swarm = t => t.peers ? `${count(t.seeds, 'seed')}, ${count(t.peers - t.seeds, 'peer')}` : 'no peers'
+  // Connected right now, out of as many as the trackers know about.
+  const part = (n, known, word) => known > n ? `${n}/${known.toLocaleString()} ${word}s` : count(n, word)
+  // The list only has room for the seeds. The details say the rest.
+  const swarm = t => t.seedsKnown || t.seeds ? part(t.seeds, t.seedsKnown, 'seed') : t.peers || t.leechersKnown ? part(t.peers, t.leechersKnown, 'peer') : 'no peers'
   const ratio = t => t.ratio == null ? null : `ratio ${t.ratio.toFixed(2)}`
   const join = (...parts) => parts.filter(Boolean).join(' · ')
 
@@ -383,9 +388,9 @@
     switch (t.status) {
       case 'error': return [t.error || 'Something went wrong', '']
       case 'metadata': return ['Fetching metadata', t.peers ? `From ${count(t.peers, 'peer')}` : 'Looking for peers']
-      case 'paused': return [isReady(t) ? `Complete · ${bytes(t.length)}` : '', isReady(t) ? '' : `${pct(t.progress)} of ${bytes(t.length)}`]
-      case 'seeding': return [join(`↑ ${speed(t.uploadSpeed)}`, ratio(t)), join(bytes(t.length), t.peers ? count(t.peers, 'peer') : 'no peers right now')]
-      default: return [join(`↓ ${speed(t.downloadSpeed)}`, eta(t.eta)), join(`${pct(t.progress)} of ${bytes(t.length)}`, swarm(t))]
+      case 'paused': return [isReady(t) ? `Complete · ${bytes(t.length)}` : '', isReady(t) ? '' : `${pct(t.progress)} · ${amount(t.downloaded, t.length)}`]
+      case 'seeding': return [join(`↑ ${speed(t.uploadSpeed)}`, ratio(t)), join(bytes(t.length), t.peers || t.leechersKnown ? part(t.peers, t.leechersKnown, 'peer') : 'no peers right now')]
+      default: return [join(pct(t.progress), `↓ ${speed(t.downloadSpeed)}`, eta(t.eta)), join(amount(t.downloaded, t.length), swarm(t))]
     }
   }
 
@@ -801,14 +806,19 @@
 
     $('#detail-progress').hidden = done || d.status === 'metadata'
     $('#detail-percent').textContent = pct(d.progress)
+    $('#detail-amount').textContent = amount(d.downloaded, d.length)
     $('#detail-left').textContent = d.status === 'paused' ? 'Paused' : eta(d.eta)
     updatePieces(d)
     $('#detail-piece-note').textContent = d.pieceCount
       ? `${Math.floor(d.progress * d.pieceCount).toLocaleString()} of ${d.pieceCount.toLocaleString()} pieces, ${bytes(d.pieceLength)} each`
       : ''
 
-    const figures = [['Seeds', d.seeds], ['Peers', d.peers - d.seeds], ['Down', speed(d.downloadSpeed)], ['Up', speed(d.uploadSpeed)]]
-    $('#detail-swarm').replaceChildren(...figures.map(([k, v]) => h('div', {}, h('dt', { text: k }), h('dd', { text: String(v) }))))
+    const figures = [
+      ['Seeds connected', d.seeds, d.seedsKnown], ['Peers connected', d.peers - d.seeds, d.leechersKnown],
+      ['Down', speed(d.downloadSpeed)], ['Up', speed(d.uploadSpeed)]
+    ]
+    $('#detail-swarm').replaceChildren(...figures.map(([k, v, known]) =>
+      h('div', {}, h('dt', { text: k }), h('dd', { text: String(v) }, known > v ? h('small', { text: ` of ${known.toLocaleString()}` }) : null))))
 
     // One main button: open it if it can be opened, otherwise control it.
     const main = mainFile(d)
@@ -856,7 +866,7 @@
       if (!row || !row._meta) return
       const complete = f.progress >= 1
       row.classList.toggle('is-waiting', !complete)
-      row._meta.textContent = f.progress == null || complete ? bytes(f.length) : `${pct(f.progress)} of ${bytes(f.length)}`
+      row._meta.textContent = f.progress == null || complete ? bytes(f.length) : amount(f.progress * f.length, f.length)
     })
   }
 
@@ -908,7 +918,7 @@
       }
       // On the phone the file is already in Downloads, so offer other apps instead of a copy.
       li.append(onPhone
-        ? h('a', { class: 'file-button', href: `electromagnet-file:${encodeURIComponent(f.path)}`, 'aria-label': `Open ${f.name} in another app` }, icon('out'))
+        ? h('a', { class: 'file-button', href: outside(d, f), 'aria-label': `Open ${f.name} in another app` }, icon('out'))
         : h('a', { class: 'file-button', href: `${fileUrl(d, f)}?download=1`, download: '', 'aria-label': `Save ${f.name}` }, icon('save')))
     }
     return li
@@ -976,11 +986,13 @@
     menuDetail.then(d => {
       if (menuFor !== t) return
       const file = d && biggest(d.files)
-      if (file) $('#menu-out').href = `electromagnet-file:${encodeURIComponent(file.path)}`
+      if (file) $('#menu-out').href = outside(d, file)
       else $('#menu-out').hidden = true
       if (!d || !mainFile(d)) $('#menu-play').hidden = true
     })
   }
+  // The app reads this link itself: the chosen folder, if any, then the file.
+  const outside = (d, f) => `electromagnet-file:${encodeURIComponent((d.folder ? d.folder + '\n' : '') + f.path)}`
   const biggest = files => files.reduce((best, f) => !best || f.length > best.length ? f : best, null)
 
   // Deleting files can't be undone, so it takes a second tap.
@@ -1024,7 +1036,7 @@
     try {
       await api(`/api/torrents/${t.infoHash}${deleteFiles ? '?deleteFiles=1' : ''}`, { method: 'DELETE' })
       closeSheet()
-      toast(deleteFiles ? 'Removed and files deleted' : `Removed. Your files are still ${onPhone ? 'in Downloads' : 'on your computer'}.`, 'ok')
+      toast(deleteFiles ? 'Removed and files deleted' : `Removed. Your files are still ${onPhone ? 'on your phone' : 'on your computer'}.`, 'ok')
       refresh()
     } catch (e) {
       if (e.status !== 401) toast(e.message, 'err')
@@ -1055,6 +1067,7 @@
   if (onPhone) {
     for (const id of ['install-title', 'install-help', 'pair-new', 'sign-out']) $('#' + id).hidden = true
     $('#stay-on').hidden = false
+    $('#folder-tools').hidden = false
   } else if (/Android/.test(navigator.userAgent)) {
     $('#install-help').textContent = 'In Chrome, open the menu, then tap Add to Home screen.'
   }
@@ -1065,7 +1078,18 @@
       const s = await api('/api/settings')
       $('#limit-down').value = s.downloadLimit > 0 ? Math.round(s.downloadLimit / 1024) : ''
       $('#limit-up').value = s.uploadLimit > 0 ? Math.round(s.uploadLimit / 1024) : ''
-      $('#settings-dir').textContent = onPhone ? s.downloadDir.replace(/^\/storage\/emulated\/\d+\//, '') : s.downloadDir
+      showFolder(s)
+    } catch {}
+  })
+  function showFolder (s) {
+    $('#settings-dir').textContent = onPhone ? s.downloadDir.replace(/^\/storage\/emulated\/\d+\//, '') : s.downloadDir
+    $('#folder-normal').hidden = !(onPhone && s.ownFolder)
+  }
+  // Said by the app after a folder was picked.
+  window.addEventListener('electromagnet:folder', async () => {
+    try {
+      showFolder(await api('/api/settings'))
+      toast('New torrents will be saved there', 'ok')
     } catch {}
   })
   $('#open-licences').addEventListener('click', async () => {

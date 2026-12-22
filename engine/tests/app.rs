@@ -150,8 +150,8 @@ async fn a_magnet_link_can_be_paused_resumed_and_removed() {
 async fn settings_are_kept_within_reason() {
     let phone = Phone::new(Http::default()).await;
     let set = phone.send("POST", "/api/settings", json!({ "downloadLimit": -50, "uploadLimit": "lots" })).await.json();
-    assert_eq!(set, json!({ "downloadLimit": -1, "uploadLimit": -1 }));
+    assert_eq!((set["downloadLimit"].as_i64(), set["uploadLimit"].as_i64()), (Some(-1), Some(-1)));
     let set = phone.send("POST", "/api/settings", json!({ "downloadLimit": 1000, "uploadLimit": 5e30 })).await.json();
-    assert_eq!(set, json!({ "downloadLimit": 1000, "uploadLimit": -1 }));
+    assert_eq!((set["downloadLimit"].as_i64(), set["uploadLimit"].as_i64()), (Some(1000), Some(-1)));
     assert!(phone.get("/api/settings").await.json()["downloadDir"].as_str().unwrap().ends_with("downloads"));
 }

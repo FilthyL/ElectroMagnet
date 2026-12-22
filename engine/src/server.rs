@@ -32,6 +32,7 @@ use crate::engine::{self, Engine};
 use crate::http::Http;
 use crate::meta::MAX_TORRENT_BYTES;
 use crate::search::{Archive, exact_first, words};
+use crate::storage::Picker;
 use crate::sources::{Found, Sources};
 use crate::text::{Checked, InputError, bad, extension, is_info_hash, url_encode};
 
@@ -79,6 +80,8 @@ fn inline_type(name: &str) -> Option<&'static str> {
 pub struct Config {
     pub data: PathBuf,
     pub downloads: PathBuf,
+    /// See `engine::Config::picker`.
+    pub picker: Option<Arc<dyn Picker>>,
     pub offline: bool,
     pub open_port: bool,
     pub peers: Vec<std::net::SocketAddr>,
@@ -92,6 +95,7 @@ impl Config {
         Self {
             data,
             downloads,
+            picker: None,
             offline: false,
             open_port: false,
             peers: Vec::new(),
@@ -197,7 +201,7 @@ impl App {
     pub async fn start(config: Config) -> anyhow::Result<Arc<Self>> {
         let auth = Auth::open(&config.data)?;
         let settings =
-            engine::Config { downloads: config.downloads, data: config.data.clone(), offline: config.offline, open_port: config.open_port, peers: config.peers };
+            engine::Config { picker: config.picker, downloads: config.downloads, data: config.data.clone(), offline: config.offline, open_port: config.open_port, peers: config.peers };
         let assets = ASSETS.iter().map(|(path, kind, body)| {
             let tag = URL_SAFE_NO_PAD.encode(aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, body));
             (*path, Asset { kind, body, tag: format!("\"{tag}\"") })
@@ -351,11 +355,7 @@ impl App {
                 let (code, end) = self.auth.pair();
                 send(200, &json!({ "code": code, "expiresAt": end }))
             }
-            ("GET", ["settings"]) => {
-                let mut settings = self.engine.settings();
-                settings["downloadDir"] = json!(self.engine.downloads().to_string_lossy());
-                send(200, &settings)
-            }
+            ("GET", ["settings"]) => send(200, &self.engine.settings()),
             ("POST", ["settings"]) => send(200, &self.engine.change_settings(&read_json(request).await?.into())),
             ("GET", ["search"]) => {
                 let (typed, kind) = (query("q"), query("kind"));

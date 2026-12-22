@@ -70,7 +70,7 @@ android {
         release {
             minifyEnabled true
             shrinkResources true
-            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'keep.pro'
             // Without your own key it is signed with this computer's debug key,
             // which is fine for installing on your own phone.
             signingConfig keyFile.exists() ? signingConfigs.own : signingConfigs.debug
