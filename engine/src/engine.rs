@@ -1099,6 +1099,7 @@ impl Engine {
         let mut all = json!({
             "downloadLimit": state.download_limit, "uploadLimit": state.upload_limit, "downloadDir": folder, "ownFolder": !normal,
             "allPaused": state.all_paused, "totalDown": state.total_down, "totalUp": state.total_up,
+            "minuteNow": rules::minute_now(),
         });
         if let (Some(all), Value::Object(rules)) = (all.as_object_mut(), state.rules.to_json()) {
             all.extend(rules);

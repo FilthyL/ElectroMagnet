@@ -27,6 +27,10 @@ It searches what's in the feed, which on most sites is the newest items rather t
 Download `electromagnet.apk` from the newest [release](https://github.com/FilthyL/ElectroMagnet/releases) on your phone, open it, and allow the install when Android asks. It needs Android 11 or newer to save to the public Downloads folder; on Android 10, files stay in the app's own folder.
 
 - Files are saved to **Downloads/ElectroMagnet**, or to any folder you choose in Settings, also on a memory card. The app only gets access to that one folder. Files can be opened in any other app.
+- Pick only the files you want from a torrent, set how many download at once, and choose when seeding stops.
+- Run only on Wi-Fi, while charging or over a VPN, stop when the battery is low, and use other speed limits at night.
+- Sort, filter and search your list, pause everything at once, or follow a source so that new items are added by themselves.
+- See trackers and peers, check files again, move them to another folder, and share a file of your own as a new torrent.
 - Downloads continue with the app closed or the screen off, with a notification showing progress. Seeding only happens while the app is open or something is downloading.
 - Magnet links and `.torrent` files opened anywhere on the phone open in it.
 - It uses mobile data if there's no Wi-Fi.
@@ -78,6 +82,7 @@ These are the protections built in. The tests in `engine/tests` cover most of th
   - Peer addresses hard-coded into magnet links are ignored.
   - Uploads are limited in size, file count and piece size.
 - **Search.** Built-in search only contacts `https://archive.org` and its subdomains, refuses redirects anywhere else, limits how much it reads, and strips anything typed down to plain words. Pictures are checked by their contents.
+- **VPN only.** Torrents stop the moment the VPN is gone, and new connections are tied to it, so they can't go around it. The app still keeps in touch with the network that finds people without trackers (DHT) while torrents are stopped.
 - **Your own sources.** Only public `https` addresses are contacted, and redirects are held to the same rule. Feeds are read without an XML parser, so there are no entities or includes to abuse, and they are limited in size. The link is stored on your computer and never sent back to the phone, in case it contains a personal key.
 - **Android app.** The engine answers only inside the phone, and only to requests with a random key kept in the app's private storage. The page gets no access to the phone and can't open other addresses. Other apps can read a downloaded file only when you open it with them. Links from other apps only fill in the add screen; nothing downloads until you confirm.
 

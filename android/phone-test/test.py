@@ -249,6 +249,7 @@ def main():
     assert f'{APP}/.MainActivity' not in shell('am stack list'), 'the app should be closed'
     keeps_going('app swiped away' + ('' if process() == old else ' (restarted)'))
 
+    shell('cmd alarm set-timezone Asia/Tokyo', ok=False)
     old = process()
     shell(f'kill -9 {old}')
     wait('Android restarts it', lambda: process() not in ('', old), 60)
@@ -256,6 +257,11 @@ def main():
     wait('it carries on', lambda: state()['status'] == 'downloading' and in_foreground(), 60)
     # Only whole pieces count, and those on their way begin again.
     keeps_going('killed by Android, then restarted by itself', 45)
+
+    hours, minutes = map(int, shell('date +%H:%M').split(':'))
+    late = (hours * 60 + minutes - api('settings')['minuteNow']) % 1440
+    assert late in (0, 1, 1439), f'the engine uses another time zone: {late} minutes off'
+    passed("it uses the phone's time for the night limits")
 
     adb('reboot')
     time.sleep(10)
