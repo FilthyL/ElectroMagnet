@@ -277,7 +277,15 @@ impl Entry {
         let live = ready.as_ref().and_then(|s| s.live.as_ref());
         let speed = |mbps: f64| (mbps * 1024.0 * 1024.0).round() as u64;
         let down = live.map_or(0, |l| speed(l.download_speed.mbps));
-        let done = ready.as_ref().map_or_else(|| (self.progress * self.length as f64).round() as u64, |s| s.progress_bytes);
+        let checked = ready.as_ref().map_or_else(|| (self.progress * self.length as f64).round() as u64, |s| s.progress_bytes);
+        // Pieces only count once they are complete and checked. What has arrived of
+        // the next ones is shown too, or big pieces would make it stand still and jump.
+        let arriving = live.zip(self.meta.as_ref()).map_or(0, |(l, meta)| {
+            let most = u64::from(meta.piece_length) * (l.snapshot.peer_stats.live as u64).max(1);
+            l.snapshot.fetched_bytes.saturating_sub(l.snapshot.downloaded_and_checked_bytes).min(most)
+        });
+        let done = if status == "downloading" { (checked + arriving).min(self.length.saturating_sub(1)).max(checked) } else { checked };
+        let progress = if status == "downloading" { part(done, self.length).max(self.progress) } else { self.progress };
         let uploaded = self.uploaded_before + self.uploaded_now;
         let peers = live.map(|l| &l.snapshot.peer_stats);
         let extra = self.run.as_ref().and_then(|r| r.seeds.as_ref()).map_or(0, WebSeeds::extra);
@@ -296,7 +304,7 @@ impl Entry {
             "status": status,
             "error": self.error,
             "length": self.length,
-            "progress": self.progress,
+            "progress": progress,
             "downloaded": done,
             "uploaded": uploaded,
             "downloadSpeed": down,

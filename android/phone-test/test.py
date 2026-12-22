@@ -359,7 +359,12 @@ def main():
         # The folder is open once nothing is listed in it.
         if find('(?i:no items)'):
             return True
+        # The bar at the bottom covers the end of the list, so scroll up first.
+        width, height = map(int, re.findall(r'(\d+)x(\d+)', shell('wm size'))[-1])
+        shell(f'input swipe {width // 2} {height * 6 // 10} {width // 2} {height * 3 // 10} 400')
+        time.sleep(2)
         there = find('Films')
+        print('    Films at', there, 'of', (width, height))
         if there:
             # A real finger rests for a moment. Some versions ignore anything shorter.
             shell(f'input swipe {there[0]} {there[1]} {there[0]} {there[1]} 80')
