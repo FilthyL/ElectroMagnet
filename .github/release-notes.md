@@ -2,6 +2,16 @@ Torrents download on the phone itself, with no computer needed.
 
 **New in this version**
 
+- Choose where downloads are saved: any folder on the phone or on a memory card, in Settings. The app only gets access to that folder
+- Downloading something again after reinstalling the app works. It used to say "No permission to write to the downloads folder"
+- See how many seeds and peers there are, and how many you are connected to. It also finds more of them, for every torrent
+- Sizes show how much has arrived, such as "312 MB of 4.3 GB"
+- Faster search and pictures on networks with broken IPv6, and steadier downloads from the Internet Archive
+- Files that are already there and belong to something else are never overwritten
+- A torrent you remove stays removed, even if the app is closed right after
+
+**And everything else a torrent app should have**
+
 - Choose which files of a torrent to download, before or during
 - A queue: set how many download at once, and which goes first
 - Stop seeding at a ratio, after a time, or as soon as it is complete

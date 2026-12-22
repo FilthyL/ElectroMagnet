@@ -114,8 +114,17 @@ def process():
 
 
 def screen():
-    shell('uiautomator dump /data/local/tmp/ui.xml', ok=False)
-    return shell('cat /data/local/tmp/ui.xml', ok=False)
+    for _ in range(3):
+        shell('uiautomator dump /data/local/tmp/ui.xml', ok=False)
+        found = shell('cat /data/local/tmp/ui.xml', ok=False)
+        # The emulated phone's own system sometimes freezes for a moment.
+        wait_button = re.search(r'resource-id="android:id/aerr_wait"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', found)
+        if not wait_button or APP in found:
+            return found
+        left, top, right, bottom = map(int, wait_button.groups())
+        shell(f'input tap {(left + right) // 2} {(top + bottom) // 2}')
+        time.sleep(3)
+    return found
 
 
 def find(text):
@@ -322,8 +331,9 @@ def main():
             return True
         there = find('Films')
         if there:
-            shell(f'input tap {there[0]} {there[1]}')
-            time.sleep(3)
+            # A real finger rests for a moment. Some versions ignore anything shorter.
+            shell(f'input swipe {there[0]} {there[1]} {there[0]} {there[1]} 80')
+            time.sleep(4)
 
     wait('the folder opens', inside)
     use = '(?i:use this folder|allow access to .*|select)'

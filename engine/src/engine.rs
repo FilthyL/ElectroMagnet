@@ -162,6 +162,7 @@ pub struct Engine {
     /// Held while the library adds, pauses or removes something.
     gate: tokio::sync::Mutex<()>,
     covers: Semaphore,
+    saving: tokio::sync::Mutex<()>,
     clock: Mutex<Option<AbortHandle>>,
 }
 
@@ -326,6 +327,7 @@ impl Engine {
             state: Mutex::new(State { download_limit: -1, upload_limit: -1, history: vec![0; HISTORY_LENGTH].into(), ..Default::default() }),
             gate: Default::default(),
             covers: Semaphore::new(3),
+            saving: Default::default(),
             clock: Default::default(),
         });
         engine.restore();
@@ -1253,7 +1255,7 @@ impl Engine {
     async fn tick(self: &Arc<Self>) {
         let mut failed = Vec::new();
         let mut astray = Vec::new();
-        let save = {
+        {
             let mut state = self.state.lock();
             let (down, _) = state.speed();
             state.history.push_back(down);
@@ -1295,8 +1297,7 @@ impl Engine {
             }
             state.changed |= changed;
             self.arrange(&mut state);
-            std::mem::take(&mut state.changed).then(|| state.to_json())
-        };
+        }
         if !failed.is_empty() || !astray.is_empty() {
             // If something is being added or paused right now, wait for the next round.
             let Ok(_gate) = self.gate.try_lock() else {
@@ -1304,6 +1305,7 @@ impl Engine {
                     let _ = self.gate.lock().await;
                     self.forget(&handle).await;
                 }
+                self.save().await;
                 return;
             };
             for handle in failed {
@@ -1313,12 +1315,24 @@ impl Engine {
                 let _ = if pause { self.session.pause(&handle).await } else { self.session.unpause(&handle).await };
             }
         }
-        if let Some(data) = save {
-            self.write(data).await;
-        }
+        self.save().await;
     }
 
     // ---------- remembering ----------
+
+    /// Saves the list if anything changed. Called after everything someone does,
+    /// because the phone may close the app at any moment.
+    pub async fn save(&self) {
+        // One at a time, so that an older list can't replace a newer one.
+        let _turn = self.saving.lock().await;
+        let data = {
+            let mut state = self.state.lock();
+            std::mem::take(&mut state.changed).then(|| state.to_json())
+        };
+        if let Some(data) = data {
+            self.write(data).await;
+        }
+    }
 
     async fn write(&self, data: Value) {
         let path = self.config.data.join("state.json");
@@ -1384,8 +1398,8 @@ impl Engine {
         if let Some(clock) = self.clock.lock().take() {
             clock.abort();
         }
-        let data = self.state.lock().to_json();
-        self.write(data).await;
+        self.state.lock().changed = true;
+        self.save().await;
         self.session.stop().await;
     }
 }

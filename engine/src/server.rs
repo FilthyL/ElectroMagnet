@@ -317,7 +317,11 @@ impl App {
             if !reading && !same_origin(&request) {
                 return Err(InputError::new(403, "Blocked cross-site request."));
             }
-            return self.api(request, &url, ip, secure).await;
+            let reply = self.api(request, &url, ip, secure).await;
+            if !reading {
+                self.engine.save().await;
+            }
+            return reply;
         }
         if !reading {
             return Err(InputError::new(405, "Method not allowed"));

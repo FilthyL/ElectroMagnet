@@ -304,3 +304,19 @@ async fn links_to_torrent_files_work_and_sources_can_be_followed() {
     assert_eq!(count().await, 2);
     assert_eq!(phone.get(&format!("/api/torrents/{}", second.meta.hash)).await.status, 200);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_you_do_is_saved_before_the_answer() {
+    // The phone may close the app right after a tap.
+    let phone = Phone::new(Http::default()).await;
+    let list = || std::fs::read_to_string(phone.folder.path().join("data/state.json")).unwrap_or_default();
+    let hash = "a".repeat(40);
+    post(&phone, "/api/torrents", json!({ "magnet": format!("magnet:?xt=urn:btih:{hash}") })).await;
+    assert!(list().contains(&hash));
+    post(&phone, &format!("/api/torrents/{hash}/pause"), json!({})).await;
+    assert!(list().contains(r#""paused": true"#));
+    post(&phone, "/api/settings", json!({ "atOnce": 3 })).await;
+    assert!(list().contains(r#""atOnce": 3"#));
+    phone.send("DELETE", &format!("/api/torrents/{hash}"), json!({})).await;
+    assert!(!list().contains(&hash));
+}
