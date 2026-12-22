@@ -23,6 +23,7 @@
   "license": "MIT",
   "dependencies": {
     "fs-chunk-store": "^5.0.1",
+    "node-fetch": "^3.3.2",
     "parse-torrent": "^11.0.24",
     "qrcode-terminal": "^0.12.0",
     "undici": "^6.29.2",

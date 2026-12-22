@@ -15,3 +15,9 @@ android/keystore.properties
 *.apk
 android/.engine/
 android/app/.cxx/
+
+# iPhone
+ios/.engine/
+ios/build/
+ios/ElectroMagnet.xcodeproj/
+*.ipa

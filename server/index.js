@@ -99,6 +99,7 @@ export async function createApp (config = loadConfig()) {
     dataDir: config.dataDir,
     offline: config.offline,
     natTraversal: config.natTraversal,
+    localPeers: config.localPeers,
     log
   })
   await engine.init()

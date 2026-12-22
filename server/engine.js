@@ -6,6 +6,7 @@ import fs from 'node:fs/promises'
 import crypto from 'node:crypto'
 import path from 'node:path'
 import WebTorrent from 'webtorrent'
+import { rarestFirst } from './rarest.js'
 import { createSafeStoreClass } from './store.js'
 import {
   InputError, isInfoHash, parseMagnetInput, parseTorrentFileInput,
@@ -29,19 +30,33 @@ const KINDS = {
 const COVER_TYPES = ['jpg', 'jpeg', 'png', 'webp']
 
 export class Engine {
-  constructor ({ downloadDir, dataDir, offline = false, natTraversal = false, log = console }) {
+  constructor ({ downloadDir, dataDir, offline = false, natTraversal = false, localPeers = true, log = console }) {
     this.downloadDir = path.resolve(downloadDir)
     this.dataDir = path.resolve(dataDir)
     this.torrentDir = path.join(this.dataDir, 'torrents')
     this.statePath = path.join(this.dataDir, 'state.json')
     this.offline = offline
     this.natTraversal = natTraversal
+    this.localPeers = localPeers
     this.log = log
     this.entries = new Map()
     this.settings = { downloadLimit: -1, uploadLimit: -1 }
     this._saveTimer = null
     this.history = new Array(HISTORY_LENGTH).fill(0)
     this.Store = createSafeStoreClass(this.downloadDir, (infoHash, err) => this._onBlocked(infoHash, err))
+  }
+
+  _connect () {
+    this.client = new WebTorrent({
+      dht: !this.offline,
+      lsd: !this.offline && this.localPeers,
+      tracker: this.offline ? false : {},
+      utPex: !this.offline,
+      natUpnp: this.natTraversal,
+      natPmp: this.natTraversal,
+      webSeeds: !this.offline
+    })
+    this.client.on('error', err => this.log.error('[engine]', err.message))
   }
 
   async init () {
@@ -51,16 +66,7 @@ export class Engine {
     this.downloadDir = await fs.realpath(this.downloadDir)
     this.Store = createSafeStoreClass(this.downloadDir, (infoHash, err) => this._onBlocked(infoHash, err))
 
-    this.client = new WebTorrent({
-      dht: !this.offline,
-      lsd: !this.offline,
-      tracker: this.offline ? false : {},
-      utPex: !this.offline,
-      natUpnp: this.natTraversal,
-      natPmp: this.natTraversal,
-      webSeeds: !this.offline
-    })
-    this.client.on('error', err => this.log.error('[engine]', err.message))
+    this._connect()
     this._historyTimer = setInterval(() => {
       this.history.push(Math.round(this.client.downloadSpeed))
       this.history.shift()
@@ -156,6 +162,7 @@ export class Engine {
 
     torrent.on('metadata', () => {
       if (entry.torrent !== torrent) return
+      if (torrent._rarityMap) torrent._rarityMap.getRarestPiece = rarestFirst(torrent._rarityMap._pieces)
       entry.name = displayName(torrent.name, entry.infoHash)
       entry.length = torrent.length
       entry.files = this._fileList(torrent.files)
@@ -443,6 +450,30 @@ export class Engine {
     const tmp = `${this.statePath}.${crypto.randomBytes(6).toString('hex')}.tmp`
     await fs.writeFile(tmp, JSON.stringify(data, null, 2), { mode: 0o600 })
     await fs.rename(tmp, this.statePath)
+  }
+
+  /** Starts again with new connections. iOS takes the old ones away while the app isn't open. */
+  async reconnect () {
+    const old = this.client
+    const running = [...this.entries.values()].filter(e => !e.paused && !e.error)
+    for (const entry of running) {
+      this._snapshot(entry)
+      entry.torrent = null
+    }
+    // Waits for open files to be closed, but not for ever: the old connections may be broken.
+    if (!old.destroyed) {
+      await new Promise(resolve => {
+        setTimeout(resolve, 5000).unref()
+        old.destroy(() => resolve())
+      })
+    }
+    this._connect()
+    this.applySettings(this.settings, { persist: false })
+    for (const entry of running) {
+      const parsed = await this._loadParsed(entry).catch(() => null)
+      // It may have been paused or removed in the meantime.
+      if (parsed && !entry.paused && !entry.torrent && this.entries.has(entry.infoHash)) this._start(entry, parsed)
+    }
   }
 
   async close () {

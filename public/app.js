@@ -9,8 +9,9 @@
 
   // ---------- icons (static, trusted) ----------
   // Parts: s = stroked line, f = solid fill
-  // True inside the Android app, where the torrent engine runs on the phone itself.
+  // True inside the Android and iPhone apps, where the torrent engine runs on the phone itself.
   const onPhone = / ElectromagnetPhone$/.test(navigator.userAgent)
+  const onIPhone = onPhone && /iPhone/.test(navigator.userAgent)
 
   const ICONS = {
     settings: [['s', 'M4 8h9M19 8h1M4 16h1M11 16h9'], ['s', 'M16 5.6a2.4 2.4 0 1 1 0 4.8 2.4 2.4 0 0 1 0-4.8zM8 13.6a2.4 2.4 0 1 1 0 4.8 2.4 2.4 0 0 1 0-4.8z']],
@@ -432,6 +433,7 @@ search: [['s', 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5L20 20']
   let pollTimer = null
   let polling = false
   let offlineShown = false
+  let failures = 0
   async function refresh () {
     try {
       const data = await api('/api/torrents')
@@ -440,8 +442,10 @@ search: [['s', 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5L20 20']
       renderList()
       if (detailHash) await refreshDetail()
       offlineShown = false
+      failures = 0
     } catch (e) {
-      if (e.status === 0 && !offlineShown) {
+      // On iPhone the engine needs a moment after the app was in the background.
+      if (e.status === 0 && ++failures > (onIPhone ? 8 : 0) && !offlineShown) {
         offlineShown = true
         toast(e.message, 'err')
       }
@@ -850,7 +854,7 @@ search: [['s', 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5L20 20']
           onclick: () => openViewer(kind, fileUrl(d, f), f.name)
         }, icon(kind === 'image' ? 'image' : 'play')))
       }
-      // On the phone the file is already in Downloads, so offer other apps instead of a copy.
+      // On the phone the file is already saved, so offer other apps instead of a copy.
       li.append(onPhone
         ? h('a', { class: 'file-button', href: `electromagnet-file:${encodeURIComponent(f.path)}`, 'aria-label': `Open ${f.name} in another app` }, icon('out'))
         : h('a', { class: 'file-button', href: `${fileUrl(d, f)}?download=1`, download: '', 'aria-label': `Save ${f.name}` }, icon('save')))
@@ -902,7 +906,7 @@ search: [['s', 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5L20 20']
     try {
       await api(`/api/torrents/${t.infoHash}${deleteFiles ? '?deleteFiles=1' : ''}`, { method: 'DELETE' })
       closeSheet()
-      toast(deleteFiles ? 'Removed and files deleted' : `Removed. Your files are still ${onPhone ? 'in Downloads' : 'on your computer'}.`, 'ok')
+      toast(deleteFiles ? 'Removed and files deleted' : `Removed. Your files are still ${onIPhone ? 'in the Files app' : onPhone ? 'in Downloads' : 'on your computer'}.`, 'ok')
       refresh()
     } catch (e) {
       if (e.status !== 401) toast(e.message, 'err')
@@ -932,7 +936,7 @@ search: [['s', 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5L20 20']
   // ---------- settings ----------
   if (onPhone) {
     for (const id of ['install-title', 'install-help', 'pair-new', 'sign-out']) $('#' + id).hidden = true
-    $('#open-licences').hidden = false // the file only exists inside the Android app
+    $('#open-licences').hidden = false // the file only exists inside the phone apps
   } else if (/Android/.test(navigator.userAgent)) {
     $('#install-help').textContent = 'In Chrome, open the menu, then tap Add to Home screen.'
   }
@@ -943,7 +947,7 @@ search: [['s', 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5L20 20']
       const s = await api('/api/settings')
       $('#limit-down').value = s.downloadLimit > 0 ? Math.round(s.downloadLimit / 1024) : ''
       $('#limit-up').value = s.uploadLimit > 0 ? Math.round(s.uploadLimit / 1024) : ''
-      $('#settings-dir').textContent = onPhone ? s.downloadDir.replace(/^\/storage\/emulated\/\d+\//, '') : s.downloadDir
+      $('#settings-dir').textContent = onIPhone ? 'Files app, On My iPhone, ElectroMagnet' : onPhone ? s.downloadDir.replace(/^\/storage\/emulated\/\d+\//, '') : s.downloadDir
     } catch {}
   })
   $('#open-licences').addEventListener('click', async () => {
@@ -1000,7 +1004,7 @@ search: [['s', 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5L20 20']
   // The key lives in the URL fragment, which browsers never send to servers,
   // and is wiped from the address bar and history straight away.
   //
-  // The Android app opens /#add=<magnet link>. That only fills in the add
+  // The Android and iPhone apps open /#add=<magnet link>. That only fills in the add
   // sheet; nothing starts until you tap the button.
   async function readHash () {
     const hash = location.hash
@@ -1019,7 +1023,7 @@ search: [['s', 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5L20 20']
   }
   window.addEventListener('hashchange', readHash)
 
-  // A .torrent file opened on an Android phone arrives this way.
+  // A .torrent file opened on the phone arrives this way.
   window.addEventListener('electromagnet:torrent', e => {
     try {
       const data = Uint8Array.from(atob(e.detail.data), c => c.charCodeAt(0))

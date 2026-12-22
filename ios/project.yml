@@ -1,0 +1,54 @@
+# Describes the Xcode project. ios/prepare.sh turns it into ElectroMagnet.xcodeproj.
+name: ElectroMagnet
+options:
+  bundleIdPrefix: app.electromagnet
+  deploymentTarget:
+    iOS: "16.4" # the page uses parts of Safari that arrived in this version
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    MARKETING_VERSION: 1.0.0
+    CURRENT_PROJECT_VERSION: 1
+targets:
+  ElectroMagnet:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+      - path: .engine/engine # the server and the page, packed by prepare.sh
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - framework: .engine/NodeMobile.xcframework
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.electromagnet
+        INFOPLIST_FILE: App/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+  Tests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: simulator
+        includes: ["*.swift"]
+    dependencies:
+      - target: ElectroMagnet
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.electromagnet.tests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  ElectroMagnet:
+    build:
+      targets:
+        ElectroMagnet: all
+        Tests: [test]
+    run:
+      config: Release
+    test:
+      config: Release
+      targets: [Tests]

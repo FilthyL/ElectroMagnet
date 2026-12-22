@@ -1,0 +1,101 @@
+# Builds the iPhone app and tests it in a simulator, on every push to the ios branch.
+# It is published as a GitHub release only when the pushed commit changes ios/VERSION.
+name: iPhone app
+
+on:
+  push:
+    branches: [ios]
+
+permissions: {}
+
+concurrency: ios
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 75
+    permissions:
+      contents: read
+    outputs:
+      release: ${{ steps.version.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2 # to see what the pushed commit changed
+      - name: Check whether this is a release
+        id: version
+        run: |
+          if git diff --quiet HEAD^ HEAD -- ios/VERSION; then
+            echo "Not a release"
+            exit 0
+          fi
+          version=$(cat ios/VERSION)
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::Use a version like 1.0.0 or 1.0.0-beta.1"
+            exit 1
+          fi
+          echo "release=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm test
+
+      - name: Build the app for iPhone
+        run: ios/package.sh "$RUNNER_TEMP/ElectroMagnet.ipa"
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+
+      - name: Test the app in a simulator
+        run: ios/simulator/run.sh "$RUNNER_TEMP/results"
+
+      - name: Put small pictures in the log
+        if: always()
+        run: |
+          for photo in "$RUNNER_TEMP"/results/*.png; do
+            [ -f "$photo" ] || continue
+            sips -s format jpeg -s formatOptions 60 -Z 900 "$photo" --out "$RUNNER_TEMP/small.jpg" > /dev/null
+            echo "PICTURE $(basename "$photo" .png) $(base64 < "$RUNNER_TEMP/small.jpg")"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: test-results
+          path: ${{ runner.temp }}/results
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: electromagnet-ios
+          path: ${{ runner.temp }}/ElectroMagnet.ipa
+          if-no-files-found: error
+
+  # Only this job may write to the repository, and it runs no project code.
+  publish:
+    needs: build
+    if: needs.build.outputs.release != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: electromagnet-ios
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.release }}
+        run: |
+          file="ElectroMagnet-$VERSION.ipa"
+          mv ElectroMagnet.ipa "$file"
+          sha256sum "$file" | tee "$file.sha256"
+          printf '\nSHA-256 of the file: `%s`\n' "$(cut -d ' ' -f 1 "$file.sha256")" >> .github/release-notes-ios.md
+          gh release create "v$VERSION-ios" "$file" "$file.sha256" --target "$GITHUB_SHA" --prerelease \
+            --title "ElectroMagnet $VERSION for iPhone" --notes-file .github/release-notes-ios.md

@@ -8,3 +8,9 @@ test('the Android app lists its own licence and those of its libraries', () => {
   assert.equal(text.match(/^webtorrent [\d.]+$/gm).length, 1)
   assert.ok(text.includes('WebTorrent, LLC'))
 })
+
+test('the iPhone app lists what is inside it', () => {
+  const text = licences(['node_modules/webtorrent/index.js'], 'ios')
+  assert.ok(text.includes('Node.js for iPhone (nodejs-mobile)\n==='))
+  assert.ok(!text.includes('LLVM libc++\n==='))
+})

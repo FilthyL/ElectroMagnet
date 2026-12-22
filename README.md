@@ -1,7 +1,7 @@
 <p align="center"><img src="public/icons/icon.svg" width="112" alt="ElectroMagnet logo"></p>
 <h1 align="center">ElectroMagnet</h1>
-<p align="center">A torrent client for Android that downloads on the phone itself. On an iPhone, it's the remote for your computer.</p>
-<p align="center"><b><a href="https://github.com/FilthyL/ElectroMagnet/releases">Download for Android</a></b></p>
+<p align="center">A torrent client for Android and iPhone that downloads on the phone itself.</p>
+<p align="center"><b><a href="https://github.com/FilthyL/ElectroMagnet/releases">Download for Android and iPhone</a></b></p>
 
 It follows your phone's light and dark mode. Messy names like `Some.Film.1968.1080p-GRP` are shown as clean titles, and each torrent has a live map of the pieces that have arrived.
 
@@ -10,7 +10,7 @@ It follows your phone's light and dark mode. Messy names like `Some.Film.1968.10
 ## How it works
 
 - **Android:** the app has the whole torrent engine inside it. Nothing else is needed.
-- **iPhone:** Apple doesn't allow torrent clients in the App Store, so the engine runs on your computer and the phone is a full-screen remote for it.
+- **iPhone:** the same, but Apple doesn't allow torrent clients in the App Store, so you install the app with a sideloading tool. Or run the engine on your computer and use the phone as a full-screen remote for it.
 
 You can search for torrents, add magnet links or `.torrent` files, pause, resume and remove torrents, set speed limits, and play or save finished files on the phone.
 
@@ -34,7 +34,17 @@ Download `electromagnet.apk` from the newest [release](https://github.com/Filthy
 
 ## iPhone
 
-You need Node.js 20 or newer on your computer (from nodejs.org). In this folder, run:
+Download the `.ipa` file from the newest iPhone [release](https://github.com/FilthyL/ElectroMagnet/releases) and install it with a sideloading tool, such as [AltStore](https://altstore.io), [SideStore](https://sidestore.io) or [Sideloadly](https://sideloadly.io), and your own Apple ID. With a free Apple ID, the app has to be refreshed with that tool every 7 days. It needs iOS 16.4 or newer.
+
+- Files are saved to **On My iPhone → ElectroMagnet** in the Files app, and can be opened in any other app. They aren't part of iCloud backups.
+- Keep the app open while downloading. iOS pauses it about half a minute after you leave it or lock the phone, and it carries on when you come back. The screen stays on while something is downloading.
+- Magnet links and `.torrent` files opened anywhere on the phone open in it.
+- It uses mobile data if there's no Wi-Fi.
+- It connects to ordinary TCP peers, like the Android app. It doesn't look for peers on your own Wi-Fi, because that needs a permission from Apple.
+
+## iPhone, with your computer
+
+This way nothing has to be sideloaded, and downloads continue with the phone locked. You need Node.js 20 or newer on your computer (from nodejs.org). In this folder, run:
 
 ```bash
 npm install
@@ -82,6 +92,7 @@ These are the protections built in. `npm test` covers most of them.
 - **Search.** Built-in search only contacts `https://archive.org` and its subdomains, refuses redirects anywhere else, limits how much it reads, and strips anything typed down to plain words. Pictures are checked by their contents.
 - **Your own sources.** Only public `https` addresses are contacted, and redirects are held to the same rule. Feeds are read without an XML parser, so there are no entities or includes to abuse, and they are limited in size. The link is stored on your computer and never sent back to the phone, in case it contains a personal key.
 - **Android app.** The engine answers only inside the phone, and only to requests with a random key kept in the app's private storage. The page gets no access to the phone and can't open other addresses. Other apps can read a downloaded file only when you open it with them. Links from other apps only fill in the add screen; nothing downloads until you confirm. The app uses Node.js 18, the newest version made for Android. Node.js itself no longer gets security fixes for that version.
+- **iPhone app.** The same rules as the Android app. iOS doesn't allow the WebAssembly that the usual `fetch` in Node.js needs, so this app makes its web requests another way, with the same address checks. When iOS has closed the engine's connections in the background, it starts again with a new key. The only iPhone permission it can ask for is your local network, when a peer is on your Wi-Fi; it works without it.
 - **Dependencies.** `npm audit` flags the `ip` package, but only the tracker *server* code uses it, and this app never runs that code.
 
 **Please don't** port-forward this app to the internet. To use it away from home, use a private network such as Tailscale (`*.ts.net` names are already allowed).
@@ -100,8 +111,18 @@ The app is written to `android/app/build/outputs/apk/release/app-release.apk`. T
 
 Without your own signing key the app is signed with that computer's debug key. That's fine for your own phone, but Android only accepts updates signed with the same key. `android/app/build.gradle` explains how to use your own.
 
+## Build the iPhone app
+
+You need a Mac with Xcode 16 or newer, and Node.js 20 or newer. Run `npm install` in this folder, then:
+
+```bash
+ios/package.sh ElectroMagnet.ipa
+```
+
+`ios/prepare.sh` downloads [Node.js for iPhone](https://github.com/nodejs-mobile/nodejs-mobile) and [XcodeGen](https://github.com/yonaskolb/XcodeGen), checks them against fixed checksums, and creates the Xcode project. `ios/simulator/run.sh results` tests the app in a simulator. A push to the `ios` branch does all of this on GitHub, and publishes a release if it changes `ios/VERSION`.
+
 ## Licence
 
 ElectroMagnet is open source under the [MIT licence](LICENSE).
 
-It's built on [WebTorrent](https://github.com/webtorrent/webtorrent), [Node.js for Android](https://github.com/nodejs-mobile/nodejs-mobile) and other open-source software. Their licences are in the Android app under **Settings → Licences**.
+It's built on [WebTorrent](https://github.com/webtorrent/webtorrent), [Node.js for Android and iPhone](https://github.com/nodejs-mobile/nodejs-mobile) and other open-source software. Their licences are in the apps under **Settings → Licences**.

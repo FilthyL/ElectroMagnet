@@ -6,29 +6,10 @@
 // dispatcher that checks the *actual* IP of every outbound connection and
 // refuses anything on this machine or the local network.
 
-import dns from 'node:dns'
 import net from 'node:net'
 import { Agent, buildConnector, setGlobalDispatcher } from 'undici'
+import { blocked, makeLookup } from './lookup.js'
 import { isLocalOrPrivateHost } from './sanitize.js'
-
-function blocked (host) {
-  const err = new Error(`Blocked outbound request to private address ${host}`)
-  err.code = 'EBLOCKEDPRIVATE'
-  return err
-}
-
-const makeLookup = isBlocked => (hostname, options, callback) => {
-  dns.lookup(hostname, { ...options, all: true }, (err, addresses) => {
-    if (err) return callback(err)
-    const list = Array.isArray(addresses) ? addresses : [{ address: addresses, family: options.family }]
-    if (list.length === 0) return callback(new Error(`No address for ${hostname}`))
-    for (const entry of list) {
-      if (isBlocked(entry.address)) return callback(blocked(hostname))
-    }
-    if (options.all) return callback(null, list)
-    callback(null, list[0].address, list[0].family)
-  })
-}
 
 /** `isBlocked` can be swapped in tests; the app always uses the default. */
 export function installEgressGuard ({ isBlocked = isLocalOrPrivateHost } = {}) {
