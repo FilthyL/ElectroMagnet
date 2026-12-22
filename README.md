@@ -1,6 +1,7 @@
-<p align="center"><img src="public/icons/icon.svg" width="112" alt="Electromagnet logo"></p>
-<h1 align="center">Electromagnet</h1>
+<p align="center"><img src="public/icons/icon.svg" width="112" alt="ElectroMagnet logo"></p>
+<h1 align="center">ElectroMagnet</h1>
 <p align="center">A torrent client for Android that downloads on the phone itself. On an iPhone, it's the remote for your computer.</p>
+<p align="center"><b><a href="https://github.com/FilthyL/ElectroMagnet/releases">Download for Android</a></b></p>
 
 It follows your phone's light and dark mode. Messy names like `Some.Film.1968.1080p-GRP` are shown as clean titles, and each torrent has a live map of the pieces that have arrived.
 
@@ -21,7 +22,17 @@ The engine does the searching; the page itself never contacts other sites. Archi
 **Add your own sources.** In the add screen, tap **Search sources** and paste a link to a site. If the site publishes a torrent RSS or Atom feed, the app finds it, and its torrents show up in your searches.
 It searches what's in the feed, which on most sites is the newest items rather than the whole catalogue. Sites without a feed can't be added.
 
-## Try it on your iPhone
+## Android
+
+Download `electromagnet.apk` from the newest [release](https://github.com/FilthyL/ElectroMagnet/releases) on your phone, open it, and allow the install when Android asks. It needs Android 11 or newer to save to the public Downloads folder; on Android 10, files stay in the app's own folder.
+
+- Files are saved to **Downloads/ElectroMagnet**, and can be opened in any other app.
+- Downloads continue with the app closed or the screen off, with a notification showing progress. Seeding only happens while the app is open or something is downloading.
+- Magnet links and `.torrent` files opened anywhere on the phone open in it.
+- It uses mobile data if there's no Wi-Fi.
+- It connects to ordinary TCP peers. WebRTC and uTP peers need parts that don't exist for Android.
+
+## iPhone
 
 You need Node.js 20 or newer on your computer (from nodejs.org). In this folder, run:
 
@@ -39,26 +50,6 @@ npm start
 4. The Home Screen app keeps its own login, separate from Safari. In Safari, open **Settings → Get a pairing code**, then type that code into the Home Screen app.
 
 If the phone can't connect, allow Node through your computer's firewall when it asks. You can also type the address the terminal shows (for example `http://192.168.1.20:8787`) into Safari, and paste the access key.
-
-## Android app
-
-Install `electromagnet.apk`, open it, and search or paste a magnet link. It needs Android 11 or newer to save to the public Downloads folder; on Android 10, files stay in the app's own folder.
-
-- Files are saved to **Downloads/Electromagnet**, and can be opened in any other app.
-- Downloads continue with the app closed or the screen off, with a notification showing progress. Seeding only happens while the app is open or something is downloading.
-- Magnet links and `.torrent` files opened anywhere on the phone open in it.
-- It uses mobile data if there's no Wi-Fi.
-- It connects to ordinary TCP peers. WebRTC and uTP peers need parts that don't exist for Android.
-
-To build it you need Node.js 20 or newer, a JDK, and the Android SDK with NDK 27.2.12479018. Run `npm install` in this folder, then in `android/`:
-
-```bash
-./gradlew assembleRelease
-```
-
-The app is written to `android/app/build/outputs/apk/release/app-release.apk`. The first build downloads [Node.js for Android](https://github.com/nodejs-mobile/nodejs-mobile) and checks it against a fixed checksum.
-
-Without your own signing key the app is signed with that computer's debug key. That's fine for your own phone, but Android only accepts updates signed with the same key. `android/app/build.gradle` explains how to use your own.
 
 ## Settings on the computer (environment variables)
 
@@ -96,3 +87,21 @@ These are the protections built in. `npm test` covers most of them.
 **Please don't** port-forward this app to the internet. To use it away from home, use a private network such as Tailscale (`*.ts.net` names are already allowed).
 Torrenting shares your IP address with other peers; that's how the protocol works.
 Only download things you have the right to download.
+
+## Build the Android app
+
+You need Node.js 20 or newer, a JDK, and the Android SDK with NDK 27.2.12479018. Run `npm install` in this folder, then in `android/`:
+
+```bash
+./gradlew assembleRelease
+```
+
+The app is written to `android/app/build/outputs/apk/release/app-release.apk`. The first build downloads [Node.js for Android](https://github.com/nodejs-mobile/nodejs-mobile) and checks it against a fixed checksum.
+
+Without your own signing key the app is signed with that computer's debug key. That's fine for your own phone, but Android only accepts updates signed with the same key. `android/app/build.gradle` explains how to use your own.
+
+## Licence
+
+ElectroMagnet is open source under the [MIT licence](LICENSE).
+
+It's built on [WebTorrent](https://github.com/webtorrent/webtorrent), [Node.js for Android](https://github.com/nodejs-mobile/nodejs-mobile) and other open-source software. Their licences are in the Android app under **Settings → Licences**.

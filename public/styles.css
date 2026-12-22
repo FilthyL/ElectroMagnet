@@ -1,4 +1,4 @@
-/* Electromagnet
+/* ElectroMagnet
    Quiet neutrals, one muted accent, large type. The piece map is the signature:
    you watch a torrent fill in, block by block. Glass is only used for the add bar that floats over the content. */
 
@@ -284,6 +284,7 @@ input::placeholder { color: var(--soft); opacity: 1; }
 .pair-code { display: block; font-size: 44px; font-weight: 700; letter-spacing: .04em; font-variant-numeric: tabular-nums; }
 .path { overflow-wrap: anywhere; margin-bottom: 20px; }
 .fine { margin-top: 20px; font-size: 13px; }
+.licences { margin: 20px 0 0; font: 11px/1.5 ui-monospace, monospace; color: var(--soft); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* ---------- sign in ---------- */
 .login {

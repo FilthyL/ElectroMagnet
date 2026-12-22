@@ -71,7 +71,7 @@ final class Engine {
     static File downloads(Context context) {
         // Android 10 only lets apps write to their own folder this way.
         if (Build.VERSION.SDK_INT < 30) return context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
-        return new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Electromagnet");
+        return new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "ElectroMagnet");
     }
 
     static File statusFolder(Context context) {

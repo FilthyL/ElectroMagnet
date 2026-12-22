@@ -1,6 +1,6 @@
 {
-  "name": "Electromagnet",
-  "short_name": "Electromagnet",
+  "name": "ElectroMagnet",
+  "short_name": "ElectroMagnet",
   "description": "A torrent client for your phone.",
   "start_url": "/",
   "scope": "/",

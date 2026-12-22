@@ -39,6 +39,7 @@ def bundleEngine = tasks.register('bundleEngine', Exec) {
     inputs.dir rootProject.file('../server')
     inputs.dir rootProject.file('../public')
     inputs.file rootProject.file('../package-lock.json')
+    inputs.file rootProject.file('../LICENSE')
     inputs.property 'entry', engineEntry ?: ''
     outputs.dir out
     doFirst {
@@ -60,7 +61,7 @@ android {
         minSdk 29
         targetSdk 35
         versionCode((findProperty('versionCode') ?: '2') as int)
-        versionName((findProperty('versionName') ?: '1.0') as String)
+        versionName((findProperty('versionName') ?: '1.0.0') as String)
         ndk { abiFilters(*abis) }
         externalNativeBuild { ndkBuild { arguments "NODE_DIR=${nodeDir.path}" } }
     }

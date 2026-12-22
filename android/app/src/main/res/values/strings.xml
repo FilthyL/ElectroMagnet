@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Electromagnet</string>
+    <string name="app_name">ElectroMagnet</string>
     <string name="share_label">Add torrent</string>
-    <string name="error_start">Electromagnet couldn’t start. Close it and open it again.</string>
+    <string name="error_start">ElectroMagnet couldn’t start. Close it and open it again.</string>
     <string name="error_torrent">That .torrent file couldn’t be opened.</string>
     <string name="error_no_picker">No app on this phone can choose files.</string>
     <string name="error_open">No app on this phone can open that file. You’ll find it in Downloads.</string>

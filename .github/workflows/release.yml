@@ -124,4 +124,4 @@ jobs:
         run: |
           sha256sum electromagnet.apk
           gh release create "v$VERSION" electromagnet.apk --target "$GITHUB_SHA" \
-            --title "Electromagnet $VERSION" --notes-file .github/release-notes.md --prerelease="$PRERELEASE"
+            --title "ElectroMagnet $VERSION" --notes-file .github/release-notes.md --prerelease="$PRERELEASE"

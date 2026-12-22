@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Electromagnet — run this on your computer, open it on your phone.
+// ElectroMagnet — run this on your computer, open it on your phone.
 
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -27,7 +27,8 @@ const STATIC_TYPES = {
   '.js': 'text/javascript; charset=utf-8',
   '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.svg': 'image/svg+xml',
-  '.png': 'image/png'
+  '.png': 'image/png',
+  '.txt': 'text/plain; charset=utf-8'
 }
 
 // Files that may be shown inside the app (audio, video, images). Everything
@@ -403,7 +404,7 @@ async function main () {
     const ips = config.host === '0.0.0.0' ? lanAddresses() : [config.host]
     const first = ips[0] || 'localhost'
     const pairUrl = `${scheme}://${first}:${config.port}/#key=${app.auth.token}`
-    console.log('\n  🧲  Electromagnet is running\n')
+    console.log('\n  🧲  ElectroMagnet is running\n')
     console.log(`  On this computer:  ${scheme}://localhost:${config.port}`)
     for (const ip of ips) console.log(`  On your phone:     ${scheme}://${ip}:${config.port}`)
     console.log(`\n  Access key:        ${app.auth.token}`)

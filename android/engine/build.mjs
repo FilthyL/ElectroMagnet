@@ -2,8 +2,10 @@
 // Usage: node build.mjs <output file> [entry file]
 
 import { build } from 'esbuild'
+import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { licences } from './licenses.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 
@@ -41,3 +43,7 @@ const result = await build({
   }]
 })
 if (Object.keys(result.metafile.inputs).some(f => f.endsWith('.node'))) throw new Error('A native add-on got into the bundle')
+
+const pub = path.join(path.dirname(process.argv[2]), 'public')
+fs.mkdirSync(pub, { recursive: true })
+fs.writeFileSync(path.join(pub, 'licenses.txt'), licences(Object.keys(result.metafile.inputs)))

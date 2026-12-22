@@ -1,4 +1,4 @@
-// Electromagnet web app. No frameworks, no third-party code.
+// ElectroMagnet web app. No frameworks, no third-party code.
 // Rule for this file: text that came from a torrent (names, file names, errors)
 // is only ever put on the page with textContent, never as HTML.
 'use strict'
@@ -139,7 +139,7 @@ search: [['s', 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5L20 20']
     try {
       res = await fetch(path, opts)
     } catch {
-      throw new ApiError(onPhone ? 'Something went wrong. Close the app and open it again.' : 'Can’t reach your computer. Is Electromagnet still running?', 0)
+      throw new ApiError(onPhone ? 'Something went wrong. Close the app and open it again.' : 'Can’t reach your computer. Is ElectroMagnet still running?', 0)
     }
     let data = null
     try { data = await res.json() } catch {}
@@ -181,12 +181,12 @@ search: [['s', 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5L20 20']
     if (!openSheetEl) return
     openSheetEl.hidden = true
     if (openSheetEl.id === 'sheet-detail') detailHash = null
-    // Sources belong to the add sheet, so closing them goes back there.
-    const back = !silent && openSheetEl.id === 'sheet-sources'
+    // These two open from another sheet, so closing them goes back there.
+    const back = !silent && { 'sheet-sources': 'sheet-add', 'sheet-licences': 'sheet-settings' }[openSheetEl.id]
     openSheetEl = null
     $('#scrim').hidden = true
     document.body.classList.remove('locked')
-    if (back) openSheet('sheet-add')
+    if (back) openSheet(back)
     else if (!silent && lastFocus && lastFocus.focus) lastFocus.focus({ preventScroll: true })
   }
   $('#scrim').addEventListener('click', () => closeSheet())
@@ -932,6 +932,7 @@ search: [['s', 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5L20 20']
   // ---------- settings ----------
   if (onPhone) {
     for (const id of ['install-title', 'install-help', 'pair-new', 'sign-out']) $('#' + id).hidden = true
+    $('#open-licences').hidden = false // the file only exists inside the Android app
   } else if (/Android/.test(navigator.userAgent)) {
     $('#install-help').textContent = 'In Chrome, open the menu, then tap Add to Home screen.'
   }
@@ -944,6 +945,18 @@ search: [['s', 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5L20 20']
       $('#limit-up').value = s.uploadLimit > 0 ? Math.round(s.uploadLimit / 1024) : ''
       $('#settings-dir').textContent = onPhone ? s.downloadDir.replace(/^\/storage\/emulated\/\d+\//, '') : s.downloadDir
     } catch {}
+  })
+  $('#open-licences').addEventListener('click', async () => {
+    openSheet('sheet-licences')
+    const el = $('#licences-text')
+    if (el.textContent) return
+    try {
+      const res = await fetch('/licenses.txt')
+      if (!res.ok) throw new Error()
+      el.textContent = await res.text()
+    } catch {
+      toast('Couldn’t load the licences', 'err')
+    }
   })
   $('#limits-form').addEventListener('submit', async e => {
     e.preventDefault()
