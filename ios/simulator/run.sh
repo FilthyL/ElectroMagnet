@@ -42,6 +42,7 @@ for attempt in 1 2 3; do
   try testSearchAndDownload "testSearchAndDownload-$attempt" && break
   [ "$attempt" -lt 3 ] || exit 1
 done
+cat "$out/notes.txt"
 echo 'Downloaded from archive.org:'
 (cd "$(container)/Documents" && find . -type f -exec ls -l {} +)
 [ -n "$(find "$(container)/Documents" -type f -size +0)" ]

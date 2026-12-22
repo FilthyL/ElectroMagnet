@@ -1,4 +1,4 @@
-ElectroMagnet for iPhone, with the same interface as the Android beta. Torrents download on the phone itself, with no computer needed.
+ElectroMagnet for iPhone, with the same interface and features as the second Android beta. Torrents download on the phone itself, with no computer needed.
 
 - Search the Internet Archive: films, audio, books, games and software
 - Add your own sources: paste a link to a site that publishes a torrent RSS feed

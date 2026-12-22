@@ -61,7 +61,10 @@ final class AppTests: XCTestCase {
         page.buttons["Play"].firstMatch.tap()
         let stop = page.buttons["Close preview"]
         XCTAssert(stop.waitForExistence(timeout: 10), "the player didn't open")
-        sleep(4)
+        // Simulators without a graphics card are slow to show the player, so this is only noted, for a person to judge.
+        let playing = page.buttons.matching(NSPredicate(format: "label ==[c] 'pause'")).firstMatch.waitForExistence(timeout: 30)
+        note("The player is playing: \(playing)")
+        if !playing { note(page.debugDescription) }
         photo("7-player")
         stop.tap()
 
@@ -133,6 +136,14 @@ final class AppTests: XCTestCase {
         XCUIDevice.shared.system.open(try XCTUnwrap(URL(string: link)))
         let ask = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Open"]
         if ask.waitForExistence(timeout: 8) { ask.tap() }
+    }
+
+    /// Written to notes.txt, which run.sh shows at the end.
+    private func note(_ text: String) {
+        guard let folder = settings["PHOTOS"] else { return }
+        let file = URL(fileURLWithPath: "\(folder)/notes.txt")
+        let before = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+        try? (before + text + "\n").write(to: file, atomically: true, encoding: .utf8)
     }
 
     private func photo(_ name: String) {
