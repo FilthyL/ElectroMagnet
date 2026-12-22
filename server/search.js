@@ -19,15 +19,22 @@ const MEDIA_TYPES = {
   video: ['movies'],
   audio: ['audio', 'etree'],
   book: ['texts'],
+  game: ['software'],
   software: ['software']
 }
+const GAMES = '(subject:(game OR games OR "video game" OR "video games") OR collection:(softwarelibrary_msdos_games OR classicpcgames OR consolelivingroom OR internetarcade))'
 const KIND_OF = { movies: 'video', audio: 'audio', etree: 'audio', texts: 'book', software: 'disc', image: 'image' }
 
 export const isItemId = id => typeof id === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(id)
 
+// Everything that isn't part of a word: spaces, control characters, and ASCII,
+// Latin, general and full-width punctuation. Spelled out because the Node.js
+// inside the Android app doesn't know Unicode classes such as \p{L}.
+const NOT_WORDS = /[\s\u0000-\u002f\u003a-\u0040\u005b-\u0060\u007b-\u00a9\u00ab-\u00b4\u00b6-\u00b9\u00bb-\u00bf\u00d7\u00f7\u2000-\u206f\u20a0-\u20cf\u2190-\u2bff\u2e00-\u2e7f\u3000-\u3004\u3008-\u3020\ud800-\udfff\ufe10-\ufe6f\ufeff\uff00-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65\ufff0-\uffff]+/
+
 /** Keeps only words, so nothing typed can act as query syntax. */
 export function searchWords (text) {
-  const words = String(text ?? '').normalize('NFC').toLowerCase().match(/[\p{L}\p{N}\p{M}]+/gu) || []
+  const words = String(text ?? '').normalize('NFC').toLowerCase().split(NOT_WORDS).filter(Boolean)
   return words.slice(0, 12).map(w => w.slice(0, 40))
 }
 
@@ -90,7 +97,7 @@ export class ArchiveSearch {
   async _query (match, kind) {
     const types = Object.hasOwn(MEDIA_TYPES, kind) ? MEDIA_TYPES[kind] : MEDIA_TYPES.all
     const params = new URLSearchParams({
-      q: `${match} AND mediatype:(${types.join(' OR ')}) AND format:"Archive BitTorrent" AND NOT access-restricted-item:true`,
+      q: `${match} AND mediatype:(${types.join(' OR ')})${kind === 'game' ? ` AND ${GAMES}` : ''} AND format:"Archive BitTorrent" AND NOT access-restricted-item:true`,
       rows: String(ROWS),
       page: '1',
       output: 'json'
@@ -107,7 +114,7 @@ export class ArchiveSearch {
       id: d.identifier,
       title: displayName([d.title].flat()[0], d.identifier),
       year: /^\d{4}$/.test(String(d.year)) ? Number(d.year) : null,
-      kind: Object.hasOwn(KIND_OF, d.mediatype) ? KIND_OF[d.mediatype] : 'other',
+      kind: kind === 'game' ? 'game' : Object.hasOwn(KIND_OF, d.mediatype) ? KIND_OF[d.mediatype] : 'other',
       size: count(d.item_size),
       downloads: count(d.downloads)
     }))

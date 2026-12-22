@@ -11,17 +11,63 @@ def keyFile = rootProject.file('keystore.properties')
 def key = new Properties()
 if (keyFile.exists()) keyFile.withInputStream { key.load(it) }
 
+// The torrent engine: Node.js built for Android, plus our server in one file.
+def nodeVersion = 'v18.20.4'
+def nodeSha256 = 'bd7321eaa1a7602fbe0bb87302df2d79d87835cf4363fbdd17c350dbb485c2af'
+def nodeDir = rootProject.file(".engine/node-$nodeVersion")
+def engineAssets = layout.buildDirectory.dir('engine-assets')
+// Phones by default. For an emulator on a PC: ./gradlew assembleRelease -Pabi=x86_64
+def abis = (findProperty('abi') ?: 'arm64-v8a,armeabi-v7a').toString().split(',')
+def engineEntry = findProperty('engineEntry') // only set for testing
+
+def fetchNode = tasks.register('fetchNode') {
+    outputs.dir nodeDir
+    onlyIf { !new File(nodeDir, 'include/node/node.h').exists() }
+    doLast {
+        def zip = new File(temporaryDir, 'node.zip')
+        new URL("https://github.com/nodejs-mobile/nodejs-mobile/releases/download/$nodeVersion/nodejs-mobile-$nodeVersion-android.zip").withInputStream { i -> zip.withOutputStream { it << i } }
+        def sum = java.security.MessageDigest.getInstance('SHA-256').digest(zip.bytes).encodeHex().toString()
+        if (sum != nodeSha256) throw new GradleException("Node.js download doesn't match its checksum: $sum")
+        copy { from zipTree(zip); into nodeDir }
+        zip.delete()
+    }
+}
+
+def bundleEngine = tasks.register('bundleEngine', Exec) {
+    def out = engineAssets.get().asFile
+    inputs.dir rootProject.file('engine')
+    inputs.dir rootProject.file('../server')
+    inputs.dir rootProject.file('../public')
+    inputs.file rootProject.file('../package-lock.json')
+    inputs.property 'entry', engineEntry ?: ''
+    outputs.dir out
+    doFirst {
+        if (!rootProject.file('../node_modules/esbuild').exists()) throw new GradleException('Run "npm install" in the main folder first.')
+        delete out
+        copy { from rootProject.file('../public'); into new File(out, 'engine/public') }
+    }
+    workingDir rootProject.file('..')
+    commandLine(['node', 'android/engine/build.mjs', new File(out, 'engine/engine.mjs').path] + (engineEntry ? [engineEntry] : []))
+}
+
 android {
     namespace 'app.electromagnet'
     compileSdk 35
+    ndkVersion '27.2.12479018'
 
     defaultConfig {
         applicationId 'app.electromagnet'
         minSdk 29
         targetSdk 35
-        versionCode 1
+        versionCode 2
         versionName '1.0'
+        ndk { abiFilters(*abis) }
+        externalNativeBuild { ndkBuild { arguments "NODE_DIR=${nodeDir.path}" } }
     }
+    externalNativeBuild { ndkBuild { path 'src/main/cpp/Android.mk' } }
+    sourceSets { main { assets.srcDir engineAssets } }
+    // Packed small in the APK and unpacked when it is installed.
+    packaging { jniLibs { useLegacyPackaging true } }
     signingConfigs {
         if (keyFile.exists()) {
             own {
@@ -54,3 +100,5 @@ dependencies {
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.robolectric:robolectric:4.15.1'
 }
+
+tasks.named('preBuild') { dependsOn fetchNode, bundleEngine }

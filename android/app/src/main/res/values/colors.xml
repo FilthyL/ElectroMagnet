@@ -2,9 +2,5 @@
 <resources>
     <color name="icon">#111111</color>
     <color name="ink">#161616</color>
-    <color name="on_ink">#FFFFFF</color>
-    <color name="soft">#6D6B67</color>
-    <color name="fill">#ECEAE5</color>
-    <color name="danger">#B3261E</color>
     <color name="canvas">#F7F6F3</color>
 </resources>

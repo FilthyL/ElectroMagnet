@@ -6,43 +6,21 @@
     android:background="@color/canvas"
     android:orientation="vertical">
 
-    <View android:id="@+id/top_strip" android:layout_width="match_parent" android:layout_height="0dp" android:background="@color/canvas" />
+    <View android:id="@+id/top_strip" android:layout_width="match_parent" android:layout_height="0dp" />
 
     <FrameLayout android:id="@+id/content" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
 
-        <WebView android:id="@+id/web" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone" />
+        <WebView android:id="@+id/web" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="invisible" />
 
-        <ScrollView android:id="@+id/connect" android:layout_width="match_parent" android:layout_height="match_parent"
-            android:background="@color/canvas" android:fillViewport="true">
+        <LinearLayout android:id="@+id/starting" android:layout_width="match_parent" android:layout_height="match_parent"
+            android:gravity="center" android:orientation="vertical" android:padding="32dp">
 
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="24dp">
+            <ImageView android:layout_width="88dp" android:layout_height="88dp"
+                android:importantForAccessibility="no" android:src="@drawable/magnet" />
 
-                <ImageView android:layout_width="88dp" android:layout_height="88dp" android:layout_marginTop="12dp"
-                    android:importantForAccessibility="no" android:src="@drawable/magnet" />
-
-                <Space android:layout_width="match_parent" android:layout_height="32dp" android:layout_weight="1" />
-
-                <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-                    android:accessibilityHeading="true" android:fontFamily="sans-serif" android:letterSpacing="-0.04"
-                    android:lineSpacingMultiplier="0.9" android:text="@string/connect_title" android:textColor="@color/ink"
-                    android:textSize="50sp" android:textStyle="bold" />
-
-                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="16dp"
-                    android:labelFor="@+id/address" android:text="@string/connect_help" android:textColor="@color/ink" android:textSize="17sp" />
-
-                <EditText android:id="@+id/address" android:layout_width="match_parent" android:layout_height="58dp" android:layout_marginTop="24dp"
-                    android:autofillHints="" android:background="@drawable/field" android:hint="@string/connect_hint" android:imeOptions="actionGo"
-                    android:inputType="textUri" android:paddingHorizontal="22dp" android:singleLine="true"
-                    android:textColor="@color/ink" android:textColorHint="@color/soft" android:textSize="17sp" />
-
-                <TextView android:id="@+id/error" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginVertical="10dp"
-                    android:accessibilityLiveRegion="polite" android:minHeight="20dp" android:textColor="@color/danger" android:textSize="15sp" android:textStyle="bold" />
-
-                <Button android:id="@+id/go" android:layout_width="match_parent" android:layout_height="58dp" android:background="@drawable/button"
-                    android:stateListAnimator="@null" android:text="@string/connect_button" android:textAllCaps="false"
-                    android:textColor="@color/on_ink" android:textSize="17sp" android:textStyle="bold" />
-            </LinearLayout>
-        </ScrollView>
+            <TextView android:id="@+id/error" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="24dp"
+                android:accessibilityLiveRegion="polite" android:gravity="center" android:textColor="@color/ink" android:textSize="17sp" />
+        </LinearLayout>
     </FrameLayout>
 
     <View android:id="@+id/bottom_strip" android:layout_width="match_parent" android:layout_height="0dp" />

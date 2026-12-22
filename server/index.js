@@ -69,7 +69,7 @@ function loadConfig (env = process.env) {
   }
 }
 
-function loadStatic () {
+function loadStatic (publicDir = PUBLIC_DIR) {
   const files = new Map()
   const walk = dir => {
     for (const name of fs.readdirSync(dir)) {
@@ -78,12 +78,12 @@ function loadStatic () {
       const type = STATIC_TYPES[path.extname(name)]
       if (!type) continue
       const body = fs.readFileSync(full)
-      const urlPath = '/' + path.relative(PUBLIC_DIR, full).split(path.sep).join('/')
+      const urlPath = '/' + path.relative(publicDir, full).split(path.sep).join('/')
       const etag = '"' + crypto.createHash('sha1').update(body).digest('base64url') + '"'
       files.set(urlPath, { body, type, etag })
     }
   }
-  walk(PUBLIC_DIR)
+  walk(publicDir)
   files.set('/', files.get('/index.html'))
   return files
 }
@@ -101,7 +101,7 @@ export async function createApp (config = loadConfig()) {
     log
   })
   await engine.init()
-  const staticFiles = loadStatic()
+  const staticFiles = loadStatic(config.publicDir)
   const archive = new ArchiveSearch({ fetch: config.fetch }) // config.fetch is only set by tests
   const sources = new Sources({ dataDir: config.dataDir, fetch: config.fetch, log })
   await sources.init()

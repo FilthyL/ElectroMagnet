@@ -9,11 +9,15 @@
 
   // ---------- icons (static, trusted) ----------
   // Parts: s = stroked line, f = solid fill
+  // True inside the Android app, where the torrent engine runs on the phone itself.
+  const onPhone = / ElectromagnetPhone$/.test(navigator.userAgent)
+
   const ICONS = {
     settings: [['s', 'M4 8h9M19 8h1M4 16h1M11 16h9'], ['s', 'M16 5.6a2.4 2.4 0 1 1 0 4.8 2.4 2.4 0 0 1 0-4.8zM8 13.6a2.4 2.4 0 1 1 0 4.8 2.4 2.4 0 0 1 0-4.8z']],
     plus: [['s', 'M12 5v14M5 12h14']],
 search: [['s', 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5L20 20']],
     link: [['s', 'M10 14a4 4 0 0 0 5.7 0l3.3-3.3a4 4 0 0 0-5.7-5.7L12 6.3M14 10a4 4 0 0 0-5.7 0L5 13.3a4 4 0 0 0 5.7 5.7l1.3-1.3']],
+    out: [['s', 'M14 5h5v5M19 5l-8 8M17 14v3.5A1.5 1.5 0 0 1 15.5 19h-9A1.5 1.5 0 0 1 5 17.5v-9A1.5 1.5 0 0 1 6.5 7H10']],
     check: [['s', 'M5 12.5l4.5 4.5L19 7.5']],
     close: [['s', 'M6.5 6.5l11 11M17.5 6.5l-11 11']],
     chevron: [['s', 'M9 5.5l6.5 6.5L9 18.5']],
@@ -25,6 +29,7 @@ search: [['s', 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5L20 20']
     audio: [['s', 'M4 10v4M8 7v10M12 4v16M16 8v8M20 10.5v3']],
     image: [['s', 'M3.5 18.5l5.5-8 4 5.5 2.5-3 5 5.5z'], ['f', 'M17 4.5a2 2 0 1 1 0 4 2 2 0 0 1 0-4z']],
     book: [['s', 'M12 6.5C10 5 7 4.5 3.5 4.5v13.5c3.5 0 6.5.5 8.5 2 2-1.5 5-2 8.5-2V4.5C17 4.5 14 5 12 6.5zM12 6.5V20']],
+    game: [['s', 'M7.5 7h9a5 5 0 0 1 4.9 6l-.7 3.3a2.6 2.6 0 0 1-4.6 1L14.3 15H9.7l-1.8 2.3a2.6 2.6 0 0 1-4.6-1L2.6 13a5 5 0 0 1 4.9-6zM8.5 9.5v3M7 11h3'], ['f', 'M15.5 9.9a1.1 1.1 0 1 1 0 2.2 1.1 1.1 0 0 1 0-2.2z']],
     disc: [['s', 'M12 3.5a8.5 8.5 0 1 1 0 17 8.5 8.5 0 0 1 0-17z'], ['f', 'M12 9.7a2.3 2.3 0 1 1 0 4.6 2.3 2.3 0 0 1 0-4.6z']],
     waiting: [['s', 'M12 4.5v15M5.5 13l6.5 6.5 6.5-6.5']],
     other: [['s', 'M3.5 18V6.5h6l2.5 3h8.5V18a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1z']]
@@ -134,7 +139,7 @@ search: [['s', 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5L20 20']
     try {
       res = await fetch(path, opts)
     } catch {
-      throw new ApiError('Can’t reach your computer. Is Electromagnet still running?', 0)
+      throw new ApiError(onPhone ? 'Something went wrong. Close the app and open it again.' : 'Can’t reach your computer. Is Electromagnet still running?', 0)
     }
     let data = null
     try { data = await res.json() } catch {}
@@ -233,7 +238,7 @@ search: [['s', 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5L20 20']
       await api('/api/login', { method: 'POST', json: { secret } })
       $('#login-secret').value = ''
       await showApp()
-      toast('Signed in', 'ok')
+      if (!onPhone) toast('Signed in', 'ok')
     } catch (e) {
       err.textContent = e.message
       $('#login').hidden = false
@@ -245,7 +250,7 @@ search: [['s', 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5L20 20']
   })
 
   // ---------- artwork ----------
-  const KINDS = ['video', 'audio', 'image', 'book', 'disc', 'other']
+  const KINDS = ['video', 'audio', 'image', 'book', 'game', 'disc', 'other']
   const coverUrl = t => `/api/torrents/${t.infoHash}/files/${t.cover}`
   function buildCover () {
     const el = h('div', { class: 'cover', 'aria-hidden': 'true' })
@@ -845,7 +850,10 @@ search: [['s', 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5L20 20']
           onclick: () => openViewer(kind, fileUrl(d, f), f.name)
         }, icon(kind === 'image' ? 'image' : 'play')))
       }
-      li.append(h('a', { class: 'file-button', href: `${fileUrl(d, f)}?download=1`, download: '', 'aria-label': `Save ${f.name}` }, icon('save')))
+      // On the phone the file is already in Downloads, so offer other apps instead of a copy.
+      li.append(onPhone
+        ? h('a', { class: 'file-button', href: `electromagnet-file:${encodeURIComponent(f.path)}`, 'aria-label': `Open ${f.name} in another app` }, icon('out'))
+        : h('a', { class: 'file-button', href: `${fileUrl(d, f)}?download=1`, download: '', 'aria-label': `Save ${f.name}` }, icon('save')))
     }
     return li
   }
@@ -894,7 +902,7 @@ search: [['s', 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5L20 20']
     try {
       await api(`/api/torrents/${t.infoHash}${deleteFiles ? '?deleteFiles=1' : ''}`, { method: 'DELETE' })
       closeSheet()
-      toast(deleteFiles ? 'Removed and files deleted' : 'Removed. Your files are still on your computer.', 'ok')
+      toast(deleteFiles ? 'Removed and files deleted' : `Removed. Your files are still ${onPhone ? 'in Downloads' : 'on your computer'}.`, 'ok')
       refresh()
     } catch (e) {
       if (e.status !== 401) toast(e.message, 'err')
@@ -922,9 +930,8 @@ search: [['s', 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5L20 20']
   $('#viewer-close').addEventListener('click', closeViewer)
 
   // ---------- settings ----------
-  if (/; wv\)/.test(navigator.userAgent)) {
-    $('#install-title').textContent = 'Add another device'
-    $('#install-help').textContent = 'Get a code to sign in on another phone, tablet or computer.'
+  if (onPhone) {
+    for (const id of ['install-title', 'install-help', 'pair-new', 'sign-out']) $('#' + id).hidden = true
   } else if (/Android/.test(navigator.userAgent)) {
     $('#install-help').textContent = 'In Chrome, open the menu, then tap Add to Home screen.'
   }
@@ -935,7 +942,7 @@ search: [['s', 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5L20 20']
       const s = await api('/api/settings')
       $('#limit-down').value = s.downloadLimit > 0 ? Math.round(s.downloadLimit / 1024) : ''
       $('#limit-up').value = s.uploadLimit > 0 ? Math.round(s.uploadLimit / 1024) : ''
-      $('#settings-dir').textContent = s.downloadDir
+      $('#settings-dir').textContent = onPhone ? s.downloadDir.replace(/^\/storage\/emulated\/\d+\//, '') : s.downloadDir
     } catch {}
   })
   $('#limits-form').addEventListener('submit', async e => {

@@ -5,7 +5,8 @@ import os from 'node:os'
 import path from 'node:path'
 import {
   isLocalOrPrivateHost, filterTrackers, filterWebSeeds, findUnsafePath,
-  parseMagnetInput, parseTorrentFileInput, displayName
+  parseMagnetInput, parseTorrentFileInput, displayName,
+  diskPath
 } from '../server/sanitize.js'
 import { createSafeStoreClass } from '../server/store.js'
 import { makeTorrent } from './helpers.js'
@@ -117,4 +118,10 @@ test('the safe store refuses to touch files outside the folder', async () => {
   await new Promise((resolve, reject) => fine.put(0, Buffer.from('hello'), e => (e ? reject(e) : resolve())))
   assert.equal(fs.readFileSync(path.join(ROOT, 'demo/a.txt'), 'utf8'), 'hello')
   await new Promise(resolve => fine.close(resolve))
+})
+
+test('names on disk avoid characters Android and Windows refuse, and never climb out', () => {
+  assert.equal(diskPath('Pixel Quest: What? A Game/disc: 1/game "gold"?.iso'), 'Pixel Quest What A Game/disc 1/game gold.iso')
+  assert.equal(diskPath('../..\\x/???/a.txt'), '_/_/x/_/a.txt')
+  assert.equal(diskPath('東京/été.mp3'), '東京/été.mp3')
 })

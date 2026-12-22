@@ -5,6 +5,7 @@
 
 import path from 'node:path'
 import FSChunkStore from 'fs-chunk-store'
+import { diskPath } from './sanitize.js'
 
 export function createSafeStoreClass (downloadRoot, onBlocked) {
   const root = path.resolve(downloadRoot)
@@ -17,6 +18,8 @@ export function createSafeStoreClass (downloadRoot, onBlocked) {
       const optsRoot = opts.path ? path.resolve(opts.path) : null
       const bad = optsRoot !== root ||
         this.files.some(f => !f.path.startsWith(root + path.sep))
+      // Files open lazily, so the final names can still be set here.
+      if (!bad && opts.files) this.files.forEach((f, i) => { f.path = path.join(root, diskPath(opts.files[i].path)) })
       if (bad) {
         this.blocked = new Error('Blocked: torrent tried to write outside the downloads folder')
         this.files = []

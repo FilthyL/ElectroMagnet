@@ -9,7 +9,7 @@ import WebTorrent from 'webtorrent'
 import { createSafeStoreClass } from './store.js'
 import {
   InputError, isInfoHash, parseMagnetInput, parseTorrentFileInput,
-  magnetFor, displayName, findUnsafePath
+  magnetFor, displayName, diskPath, findUnsafePath
 } from './sanitize.js'
 
 const MAX_TORRENTS = 500
@@ -23,6 +23,7 @@ const KINDS = {
   audio: ['mp3', 'm4a', 'm4b', 'aac', 'flac', 'wav', 'ogg', 'opus'],
   image: ['jpg', 'jpeg', 'png', 'gif', 'webp', 'tif', 'tiff'],
   book: ['pdf', 'epub', 'mobi', 'azw3', 'cbz', 'cbr', 'txt'],
+  game: ['nes', 'sfc', 'smc', 'gb', 'gbc', 'gba', 'nds', '3ds', 'n64', 'z64', 'v64', 'gen', 'smd', 'sms', 'gg', 'chd', 'cso', 'pbp', 'rvz', 'wbfs', 'xci', 'nsp', 'pak', 'wad', 'd64', 'adf'],
   disc: ['iso', 'img', 'dmg']
 }
 const COVER_TYPES = ['jpg', 'jpeg', 'png', 'webp']
@@ -373,7 +374,7 @@ export class Engine {
   _fileList (files) {
     return (files || []).map(f => ({
       name: displayName(f.name, 'file'),
-      path: String(f.path).split(path.sep).join('/'),
+      path: diskPath(f.path),
       length: Number(f.length) || 0
     }))
   }

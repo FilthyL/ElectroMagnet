@@ -13,3 +13,5 @@ android/keystore.properties
 *.jks
 *.keystore
 *.apk
+android/.engine/
+android/app/.cxx/

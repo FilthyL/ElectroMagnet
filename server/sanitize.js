@@ -139,6 +139,16 @@ export function findUnsafePath (files, root) {
   return null
 }
 
+/**
+ * Where a file goes on disk. Android and Windows refuse some characters that
+ * are common in torrent names, so they are left out everywhere.
+ */
+export function diskPath (rel) {
+  return String(rel).split(/[\\/]/).filter(Boolean)
+    .map(part => part.replace(/[<>:"|?*\u0000-\u001f\u007f]/g, '').replace(/[. ]+$/, '') || '_')
+    .join('/')
+}
+
 function cleanParsed (parsed, downloadRoot) {
   if (!parsed || !isInfoHash(parsed.infoHash)) {
     throw new InputError('This does not look like a valid torrent.')

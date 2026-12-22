@@ -2,18 +2,22 @@ package app.electromagnet;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Looper;
 import android.view.View;
+import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
-import android.widget.EditText;
 import android.widget.TextView;
 
+import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
@@ -21,72 +25,131 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowPowerManager;
 
 import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.FileNotFoundException;
+import java.nio.file.Files;
+import java.time.Duration;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = {29, 34})
 public class MainActivityTest {
-    private static final String BASE = "http://192.168.1.20:8787";
+    private static final String BASE = "http://127.0.0.1:8787";
     private static final String MAGNET = "magnet:?xt=urn:btih:dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c&dn=Big+Buck+Bunny";
 
     private ActivityController<MainActivity> open(Intent intent) {
         return Robolectric.buildActivity(MainActivity.class, intent).setup();
     }
 
-    private void remember() {
-        RuntimeEnvironment.getApplication().getSharedPreferences("server", Context.MODE_PRIVATE).edit().putString("origin", BASE).commit();
+    /** Stands in for the engine, which can't run in these tests. */
+    private void engineIsReady(String json) throws Exception {
+        Files.write(new File(Engine.statusFolder(RuntimeEnvironment.getApplication()), "ready.json").toPath(), json.getBytes());
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1));
+    }
+
+    private MainActivity openReady(Intent intent) throws Exception {
+        MainActivity a = open(intent).get();
+        engineIsReady("{\"port\":8787,\"key\":\"abc\"}");
+        return a;
     }
 
     private static void finishLoading(WebView web) {
         shadowOf(web).getWebViewClient().onPageFinished(web, BASE + "/");
     }
 
-    @Test
-    public void firstRunAsksForTheComputerThenConnects() {
-        MainActivity a = open(new Intent(Intent.ACTION_MAIN)).get();
-        WebView web = a.findViewById(R.id.web);
-        assertEquals(View.VISIBLE, a.findViewById(R.id.connect).getVisibility());
-
-        ((EditText) a.findViewById(R.id.address)).setText("example.com");
-        a.findViewById(R.id.go).performClick();
-        assertEquals(a.getString(R.string.error_insecure), ((TextView) a.findViewById(R.id.error)).getText().toString());
-        assertNull(shadowOf(web).getLastLoadedUrl());
-
-        ((EditText) a.findViewById(R.id.address)).setText("192.168.1.20");
-        a.findViewById(R.id.go).performClick();
-        assertEquals(BASE + "/", shadowOf(web).getLastLoadedUrl());
-        assertEquals(View.GONE, a.findViewById(R.id.connect).getVisibility());
+    @Before
+    public void noRealEngine() throws Exception {
+        java.lang.reflect.Field started = Engine.class.getDeclaredField("started");
+        started.setAccessible(true);
+        started.set(null, true);
+        new File(Engine.statusFolder(RuntimeEnvironment.getApplication()), "ready.json").delete();
     }
 
     @Test
-    public void magnetLinksWaitForThePageThenAreOffered() {
-        remember();
-        MainActivity a = open(new Intent(Intent.ACTION_VIEW, Uri.parse(MAGNET))).get();
+    public void waitsForTheEngineThenSignsInByItself() throws Exception {
+        MainActivity a = open(new Intent(Intent.ACTION_MAIN)).get();
         WebView web = a.findViewById(R.id.web);
-        assertEquals(BASE + "/", shadowOf(web).getLastLoadedUrl());
+        assertNull(shadowOf(web).getLastLoadedUrl());
+        engineIsReady("{\"port\":8787,\"key\":\"abc\"}");
+        assertEquals(BASE + "/#key=abc", shadowOf(web).getLastLoadedUrl());
+        finishLoading(web);
+        assertEquals(View.VISIBLE, web.getVisibility());
+        assertEquals(View.GONE, a.findViewById(R.id.starting).getVisibility());
+    }
+
+    @Test
+    public void saysSoIfTheEngineCannotStart() throws Exception {
+        MainActivity a = open(new Intent(Intent.ACTION_MAIN)).get();
+        engineIsReady("{\"error\":\"no\"}");
+        assertEquals(a.getString(R.string.error_start), ((TextView) a.findViewById(R.id.error)).getText().toString());
+    }
+
+    @Test
+    public void onlyDownloadedFilesCanBeOpened() throws Exception {
+        Context app = RuntimeEnvironment.getApplication();
+        File root = Engine.downloads(app);
+        assertTrue(new File(root, "Film").mkdirs());
+        Files.write(new File(root, "Film/a film.mp4").toPath(), new byte[]{1});
+        File secret = new File(root.getParentFile(), "secret.txt");
+        Files.write(secret.toPath(), new byte[]{1});
+        assertNotNull(FilesProvider.uriFor(app, "Film/a film.mp4"));
+        for (String bad : new String[]{"../secret.txt", "Film/../../secret.txt", "Film", "", "missing.mp4", secret.getPath()}) {
+            assertNull(bad, FilesProvider.uriFor(app, bad));
+        }
+        assertThrows(FileNotFoundException.class, () -> new FilesProviderIn(app).openFile(Uri.parse("content://app.electromagnet.files/..%2Fsecret.txt"), "r"));
+        assertThrows(FileNotFoundException.class, () -> new FilesProviderIn(app).openFile(FilesProvider.uriFor(app, "Film/a film.mp4"), "rw"));
+    }
+
+    private static class FilesProviderIn extends FilesProvider {
+        FilesProviderIn(Context context) {
+            attachInfo(context, new android.content.pm.ProviderInfo());
+        }
+    }
+
+    @Test
+    public void staysAwakeOnlyWhileDownloading() throws Exception {
+        Context app = RuntimeEnvironment.getApplication();
+        DownloadService.appVisible = false;
+        DownloadService s = Robolectric.buildService(DownloadService.class).create().get();
+        File status = new File(Engine.statusFolder(app), "status.json");
+        Files.write(status.toPath(), "{\"downloading\":2,\"speed\":1000,\"done\":null}".getBytes());
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3));
+        assertNotNull(shadowOf(s).getLastForegroundNotification());
+        assertTrue(ShadowPowerManager.getLatestWakeLock().isHeld());
+        Files.write(status.toPath(), "{\"downloading\":0,\"speed\":0,\"done\":{\"id\":\"x\",\"name\":\"Film\",\"at\":5}}".getBytes());
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3));
+        assertTrue(shadowOf(s).isForegroundStopped());
+        assertFalse(ShadowPowerManager.getLatestWakeLock().isHeld());
+        assertEquals(1, shadowOf(app.getSystemService(android.app.NotificationManager.class)).size());
+    }
+
+    @Test
+    public void magnetLinksWaitForThePageThenAreOffered() throws Exception {
+        MainActivity a = openReady(new Intent(Intent.ACTION_VIEW, Uri.parse(MAGNET)));
+        WebView web = a.findViewById(R.id.web);
         finishLoading(web);
         assertEquals(BASE + "/#add=" + Uri.encode(MAGNET), shadowOf(web).getLastLoadedUrl());
     }
 
     @Test
-    public void sharedTextIsIgnoredUnlessItIsAMagnetLink() {
-        remember();
+    public void sharedTextIsIgnoredUnlessItIsAMagnetLink() throws Exception {
         ActivityController<MainActivity> c = open(new Intent(Intent.ACTION_MAIN));
+        engineIsReady("{\"port\":8787,\"key\":\"abc\"}");
         WebView web = c.get().findViewById(R.id.web);
         finishLoading(web);
         c.newIntent(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "javascript:alert(1)"));
-        assertEquals(BASE + "/", shadowOf(web).getLastLoadedUrl());
+        assertEquals(BASE + "/#key=abc", shadowOf(web).getLastLoadedUrl());
         c.newIntent(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, MAGNET));
         assertEquals(BASE + "/#add=" + Uri.encode(MAGNET), shadowOf(web).getLastLoadedUrl());
     }
 
     @Test
-    public void torrentFilesAreHandedToThePageAsData() {
-        remember();
+    public void torrentFilesAreHandedToThePageAsData() throws Exception {
         Uri uri = Uri.parse("content://files/1");
         shadowOf(RuntimeEnvironment.getApplication().getContentResolver()).registerInputStream(uri, new ByteArrayInputStream("d4:infoe".getBytes()));
-        MainActivity a = open(new Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/x-bittorrent")).get();
+        MainActivity a = openReady(new Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/x-bittorrent"));
         WebView web = a.findViewById(R.id.web);
         finishLoading(web);
         String script = shadowOf(web).getLastEvaluatedJavascript();
@@ -94,11 +157,24 @@ public class MainActivityTest {
     }
 
     @Test
-    public void theWebViewIsLockedDown() {
-        remember();
-        MainActivity a = open(new Intent(Intent.ACTION_MAIN)).get();
+    public void theWebViewIsLockedDown() throws Exception {
+        MainActivity a = openReady(new Intent(Intent.ACTION_MAIN));
         WebView web = a.findViewById(R.id.web);
         assertFalse(web.getSettings().getAllowFileAccess());
         assertFalse(web.getSettings().getAllowContentAccess());
+        assertTrue(shadowOf(web).getWebViewClient().shouldOverrideUrlLoading(web, request("http://127.0.0.1:87870/")));
+        assertTrue(shadowOf(web).getWebViewClient().shouldOverrideUrlLoading(web, request("https://example.com/")));
+        assertFalse(shadowOf(web).getWebViewClient().shouldOverrideUrlLoading(web, request(BASE + "/")));
+    }
+
+    private static WebResourceRequest request(String url) {
+        return new WebResourceRequest() {
+            public Uri getUrl() { return Uri.parse(url); }
+            public boolean isForMainFrame() { return true; }
+            public boolean isRedirect() { return false; }
+            public boolean hasGesture() { return true; }
+            public String getMethod() { return "GET"; }
+            public java.util.Map<String, String> getRequestHeaders() { return null; }
+        };
     }
 }

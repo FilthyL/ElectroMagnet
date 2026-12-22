@@ -1,28 +1,27 @@
 package app.electromagnet;
 
+import android.Manifest;
 import android.app.Activity;
-import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.OpenableColumns;
 import android.util.Base64;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
-import android.view.inputmethod.InputMethodManager;
 import android.webkit.CookieManager;
 import android.webkit.RenderProcessGoneDetail;
-import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
@@ -30,7 +29,6 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -42,27 +40,29 @@ import java.io.IOException;
 import java.io.InputStream;
 
 /**
- * Shows the Electromagnet web app from your computer, and hands it magnet links
- * and .torrent files opened elsewhere on the phone. The page gets no access to
- * the phone: there is no JavaScript bridge, and only your computer's own
- * address can be opened here.
+ * Shows the app's screens, which come from the torrent engine running inside
+ * this same app (see Engine), and hands them magnet links and .torrent files
+ * opened elsewhere on the phone. The page gets no access to the phone: there
+ * is no JavaScript bridge, and only the engine's own address can be opened.
  */
 public class MainActivity extends Activity {
     private static final int PICK_FILE = 1;
+    private static final int ASK_NOTIFICATIONS = 2;
+    private static final long POLL_MS = 100;
+    private static final String FILE_LINK = "electromagnet-file";
     private static final int MAX_MAGNET = 8192;
     private static final int MAX_TORRENT = 2 * 1024 * 1024;
     // Lets Back close whatever is open on the page, and says what it found.
     private static final String BACK_SCRIPT = "(() => {"
             + "if (document.querySelector('.sheet:not([hidden]), .viewer:not([hidden])')) {"
             + "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); return 'closed' }"
-            + "return document.querySelector('#app:not([hidden])') ? 'home' : 'login' })()";
+            + "return 'home' })()";
 
-    private SharedPreferences prefs;
+    private final Handler handler = new Handler(Looper.getMainLooper());
     private WebView web;
-    private View connect;
-    private EditText addressField;
+    private View starting;
     private TextView error;
-    private ServerAddress server;
+    private String origin;
     private boolean pageReady;
     private String pendingMagnet;
     private String pendingTorrentScript;
@@ -74,51 +74,32 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         setContentView(R.layout.main);
-        prefs = getSharedPreferences("server", MODE_PRIVATE);
         web = findViewById(R.id.web);
-        connect = findViewById(R.id.connect);
-        addressField = findViewById(R.id.address);
+        starting = findViewById(R.id.starting);
         error = findViewById(R.id.error);
         fitSystemBars();
         setUpWeb();
-        findViewById(R.id.go).setOnClickListener(v -> connectTo(addressField.getText().toString()));
-        addressField.setOnEditorActionListener((v, action, event) -> {
-            connectTo(addressField.getText().toString());
-            return true;
-        });
-
         // A recreated activity would otherwise offer the same link twice.
         if (state == null) readIntent(getIntent());
-        String saved = prefs.getString("origin", null);
-        if (saved == null) showConnect(0);
-        else connectTo(saved);
+        Engine.start(this);
+        openWhenReady();
     }
 
-    // ---------- connecting ----------
-
-    private void connectTo(String text) {
-        try {
-            server = ServerAddress.parse(text);
-        } catch (ServerAddress.AddressException e) {
-            showConnect(e.problem == ServerAddress.Problem.INSECURE ? R.string.error_insecure : R.string.error_address);
-            return;
+    /** The engine takes a moment to start the first time. */
+    private void openWhenReady() {
+        JSONObject ready = Engine.ready(this);
+        if (ready == null) {
+            handler.postDelayed(this::openWhenReady, POLL_MS);
+        } else if (ready.has("error")) {
+            error.setText(R.string.error_start);
+        } else {
+            origin = "http://127.0.0.1:" + ready.optInt("port");
+            web.loadUrl(origin + "/#key=" + ready.optString("key"));
         }
-        prefs.edit().putString("origin", server.origin).apply();
-        addressField.setText(server.origin.replaceFirst("^http://", ""));
-        error.setText("");
-        getSystemService(InputMethodManager.class).hideSoftInputFromWindow(addressField.getWindowToken(), 0);
-        web.setVisibility(View.VISIBLE);
-        connect.setVisibility(View.GONE);
-        pageReady = false;
-        web.loadUrl(server.origin + "/" + (server.key == null ? "" : "#key=" + server.key));
     }
 
-    private void showConnect(int message) {
-        pageReady = false;
-        web.stopLoading();
-        web.setVisibility(View.GONE);
-        connect.setVisibility(View.VISIBLE);
-        error.setText(message == 0 ? "" : getString(message));
+    private boolean owns(String url) {
+        return origin != null && url != null && url.startsWith(origin + "/");
     }
 
     // ---------- links and files from other apps ----------
@@ -175,9 +156,9 @@ public class MainActivity extends Activity {
     }
 
     private void deliverPending() {
-        if (!pageReady || !server.owns(web.getUrl())) return;
+        if (!pageReady || !owns(web.getUrl())) return;
         if (pendingMagnet != null) {
-            web.loadUrl(server.origin + "/#add=" + Uri.encode(pendingMagnet));
+            web.loadUrl(origin + "/#add=" + Uri.encode(pendingMagnet));
             pendingMagnet = null;
         }
         if (pendingTorrentScript != null) {
@@ -197,6 +178,7 @@ public class MainActivity extends Activity {
         s.setGeolocationEnabled(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         s.setTextZoom(100);
+        s.setUserAgentString(s.getUserAgentString() + " ElectromagnetPhone"); // the page leaves out what only makes sense on a computer
         web.setBackgroundColor(getColor(R.color.canvas));
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
         WebView.setWebContentsDebuggingEnabled((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0);
@@ -204,7 +186,9 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                return !server.owns(request.getUrl().toString()); // anything else is not opened
+                Uri url = request.getUrl();
+                if (FILE_LINK.equals(url.getScheme()) && request.hasGesture()) openFile(url.getSchemeSpecificPart());
+                return !owns(url.toString()); // anything else is not opened
             }
 
             @Override
@@ -214,14 +198,16 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageFinished(WebView view, String url) {
-                if (web.getVisibility() != View.VISIBLE || !server.owns(url)) return;
+                if (!owns(url)) return;
                 pageReady = true;
+                web.setVisibility(View.VISIBLE);
+                starting.setVisibility(View.GONE);
                 deliverPending();
             }
 
             @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError e) {
-                if (request.isForMainFrame()) showConnect(R.string.error_unreachable);
+                if (request.isForMainFrame()) showError();
             }
 
             @Override
@@ -267,19 +253,26 @@ public class MainActivity extends Activity {
             }
         });
 
-        web.setDownloadListener((url, agent, disposition, type, length) -> {
-            if (!server.owns(url)) return;
-            String name = URLUtil.guessFileName(url, disposition, type);
-            DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url))
-                    .setTitle(name)
-                    .setMimeType(type)
-                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                    .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name);
-            String cookie = CookieManager.getInstance().getCookie(server.origin);
-            if (cookie != null) request.addRequestHeader("Cookie", cookie);
-            getSystemService(DownloadManager.class).enqueue(request);
-            Toast.makeText(this, R.string.saving, Toast.LENGTH_SHORT).show();
-        });
+    }
+
+    private void showError() {
+        pageReady = false;
+        web.setVisibility(View.INVISIBLE);
+        starting.setVisibility(View.VISIBLE);
+        error.setText(R.string.error_start);
+    }
+
+    /** Opens a finished file in the app you choose. */
+    private void openFile(String path) {
+        Uri uri = FilesProvider.uriFor(this, path);
+        try {
+            if (uri == null) throw new ActivityNotFoundException();
+            startActivity(new Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(uri, getContentResolver().getType(uri))
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+        } catch (ActivityNotFoundException | SecurityException e) {
+            Toast.makeText(this, R.string.error_open, Toast.LENGTH_LONG).show();
+        }
     }
 
     @Override
@@ -297,12 +290,11 @@ public class MainActivity extends Activity {
     public void onBackPressed() {
         if (fullscreen != null) {
             leaveFullscreen();
-        } else if (connect.getVisibility() == View.VISIBLE || !pageReady) {
+        } else if (!pageReady) {
             super.onBackPressed();
         } else {
             web.evaluateJavascript(BACK_SCRIPT, found -> {
-                if ("\"login\"".equals(found)) showConnect(0); // pick another computer
-                else if (!"\"closed\"".equals(found)) moveTaskToBack(true);
+                if (!"\"closed\"".equals(found)) moveTaskToBack(true);
             });
         }
     }
@@ -332,7 +324,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Draws edge to edge, with coloured strips behind the status and navigation bars. */
+    /** Draws edge to edge, keeping the page clear of the status and navigation bars. */
     @SuppressWarnings("deprecation") // the old calls are only used on Android 10
     private void fitSystemBars() {
         View root = findViewById(R.id.root);
@@ -366,10 +358,25 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        DownloadService.appVisible = true;
+        startService(new Intent(this, DownloadService.class));
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, ASK_NOTIFICATIONS); // Android stops asking after two refusals
+        }
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        DownloadService.appVisible = false;
+    }
+
+    @Override
     protected void onPause() {
         super.onPause();
         web.onPause();
-        CookieManager.getInstance().flush(); // stay signed in if Android closes the app
     }
 
     @Override
@@ -380,6 +387,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
         if (fileCallback != null) fileCallback.onReceiveValue(null);
         ((ViewGroup) web.getParent()).removeView(web);
         web.destroy();
