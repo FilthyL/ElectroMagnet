@@ -22,7 +22,7 @@
 <body>
   <!-- Sign in -->
   <main id="login" class="login" hidden>
-    <svg class="brand" viewBox="12 12 40 40" aria-hidden="true"><path d="M12.7 21.6H23.5V38.15A1.95 1.95 0 0 0 25.45 40.1H38.55A1.95 1.95 0 0 0 40.5 38.15V21.6H51.3V40.4A11 11 0 0 1 40.3 51.4H23.7A11 11 0 0 1 12.7 40.4z"/><rect x="26.6" y="12.6" width="10.8" height="10.8" rx="1.95"/></svg>
+    <img class="brand" src="/icons/icon.svg" alt="" width="64" height="64">
     <form id="login-form" class="login-form" autocomplete="off">
       <h1>Connect to your computer</h1>
       <p>Enter the access key from the terminal, or a pairing code from a device that’s already signed in.</p>
@@ -37,9 +37,8 @@
   <!-- Main app -->
   <div id="app" class="app" hidden>
     <header id="hero" class="hero">
-      <button id="open-settings" class="round" type="button" aria-label="Settings" data-icon="settings"></button>
       <p id="hero-label" class="hero-label"></p>
-      <svg id="brand" class="brand" viewBox="12 12 40 40" aria-hidden="true" hidden><path d="M12.7 21.6H23.5V38.15A1.95 1.95 0 0 0 25.45 40.1H38.55A1.95 1.95 0 0 0 40.5 38.15V21.6H51.3V40.4A11 11 0 0 1 40.3 51.4H23.7A11 11 0 0 1 12.7 40.4z"/><rect x="26.6" y="12.6" width="10.8" height="10.8" rx="1.95"/></svg>
+      <img id="brand" class="brand" src="/icons/icon.svg" alt="" width="64" height="64" hidden>
       <h1 class="hero-value"><span id="hero-arrow" class="hero-arrow" data-icon="waiting"></span><span id="hero-number"></span><span id="hero-unit" class="hero-unit"></span></h1>
       <p id="hero-sub" class="hero-sub"></p>
       <svg id="graph" class="graph" aria-hidden="true"><path id="graph-line" class="graph-line"/></svg>
@@ -62,10 +61,28 @@
     </main>
 
     <div class="dock">
-      <button id="open-add" class="add glass" type="button">
-        <span data-icon="search"></span><span class="add-label">Search or add a torrent</span>
-        <span class="add-plus" data-icon="plus"></span>
-      </button>
+      <nav id="bar" class="bar" aria-label="ElectroMagnet">
+        <svg class="bar-back" aria-hidden="true">
+          <defs>
+            <mask id="bar-outside" maskUnits="userSpaceOnUse" x="-40" y="-40" width="800" height="200"><rect x="-40" y="-40" width="800" height="200" fill="#fff"/><path fill="#000"/></mask>
+            <filter id="bar-blur" x="-20%" y="-50%" width="140%" height="220%"><feGaussianBlur stdDeviation="9"/></filter>
+          </defs>
+          <g mask="url(#bar-outside)"><path class="bar-shadow" filter="url(#bar-blur)" transform="translate(0 7)"/></g>
+          <rect class="bar-gap" width="62" height="42" y="-4" rx="12"/>
+          <path class="bar-solid"/>
+        </svg>
+        <span id="bar-glass" class="bar-glass"></span>
+        <svg class="bar-front" aria-hidden="true">
+          <defs>
+            <linearGradient id="bar-light" x2="1" y2="1"><stop class="light-1"/><stop class="light-2" offset=".3"/><stop class="light-2" offset=".7"/><stop class="light-3" offset="1"/></linearGradient>
+            <clipPath id="bar-inside"><path/></clipPath>
+          </defs>
+          <path class="bar-rim" clip-path="url(#bar-inside)"/>
+        </svg>
+        <button id="open-search" type="button"><span data-icon="search"></span>Search</button>
+        <button id="open-add" class="bar-plus" type="button" aria-label="Add a torrent" data-icon="plus"></button>
+        <button id="open-settings" type="button"><span data-icon="settings"></span>Settings</button>
+      </nav>
       <div id="picked" class="add glass picked" hidden>
         <span id="picked-count"></span>
         <button id="picked-resume" type="button" aria-label="Resume" data-icon="play"></button>
@@ -147,13 +164,9 @@
     </div>
     <p id="detail-error" class="notice" hidden></p>
     <div id="detail-progress" class="progress">
-      <div id="detail-pieces" class="pieces">
-        <div class="poles"><div>
-          <span id="detail-percent" class="progress-percent"></span>
-          <span id="detail-amount"></span>
-          <span id="detail-left" class="soft"></span>
-        </div></div>
-      </div>
+      <span id="detail-percent" class="progress-percent"></span>
+      <span class="progress-side"><span id="detail-amount"></span><span id="detail-left" class="soft"></span></span>
+      <svg id="detail-pieces" class="pieces" viewBox="0 0 280 170" aria-hidden="true"></svg>
       <p id="detail-piece-note" class="soft fine"></p>
     </div>
     <dl id="detail-swarm" class="swarm"></dl>

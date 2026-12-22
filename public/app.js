@@ -190,8 +190,6 @@
     openSheetEl.style.transform = ''
     for (const el of [openSheetEl, ...openSheetEl.querySelectorAll('.scrolls')]) el.scrollTop = 0
     document.body.classList.add('locked')
-    // Only the add sheet starts with typing; elsewhere don't pop up the keyboard.
-    if (id === 'sheet-add') setTimeout(() => addInput.focus({ preventScroll: true }), 250)
   }
   function closeSheet (silent) {
     if (!openSheetEl) return
@@ -390,6 +388,8 @@
   const swarm = t => t.seedsKnown || t.seeds ? part(t.seeds, t.seedsKnown, 'seed') : t.peers || t.leechersKnown ? part(t.peers, t.leechersKnown, 'peer') : 'no peers'
   const ratio = t => t.ratio == null ? null : `ratio ${t.ratio.toFixed(2)}`
   const join = (...parts) => parts.filter(Boolean).join(' · ')
+  // Only breaks between the parts, so "5 min left" stays together.
+  const facts = (...parts) => join(...parts.map(p => p && p.replace(/ /g, '\u00a0')))
 
   const WAITS = {
     turn: 'Waiting for its turn', all: 'Everything is paused', wifi: 'Waiting for Wi-Fi',
@@ -403,8 +403,8 @@
       case 'error': return [t.error || 'Something went wrong', '']
       case 'metadata': return ['Fetching metadata', t.peers ? `From ${count(t.peers, 'peer')}` : 'Looking for peers']
       case 'paused': return [isReady(t) ? `Complete · ${bytes(t.length)}` : '', isReady(t) ? '' : `${pct(t.progress)} · ${amount(t.downloaded, t.length)}`]
-      case 'seeding': return [join(`↑ ${speed(t.uploadSpeed)}`, ratio(t)), join(bytes(t.length), t.peers || t.leechersKnown ? part(t.peers, t.leechersKnown, 'peer') : 'no peers right now')]
-      default: return [join(pct(t.progress), `↓ ${speed(t.downloadSpeed)}`, eta(t.eta)), join(amount(t.downloaded, t.length), swarm(t))]
+      case 'seeding': return [facts(`↑ ${speed(t.uploadSpeed)}`, ratio(t)), facts(bytes(t.length), t.peers || t.leechersKnown ? part(t.peers, t.leechersKnown, 'peer') : 'no peers right now')]
+      default: return [facts(pct(t.progress), `↓ ${speed(t.downloadSpeed)}`, eta(t.eta)), facts(amount(t.downloaded, t.length), swarm(t))]
     }
   }
 
@@ -541,7 +541,7 @@
     showPicked()
   }
   function showPicked () {
-    $('#open-add').hidden = Boolean(picked)
+    $('#bar').hidden = Boolean(picked)
     $('#picked').hidden = !picked
     if (picked) {
       $('#picked-count').textContent = picked.size ? `${picked.size} selected` : 'Tap torrents to select'
@@ -565,6 +565,22 @@
     $('#remove-name').textContent = count(picked.size, 'torrent')
     openSheet('sheet-remove')
   })
+
+  // ---------- the bar at the bottom ----------
+  /** The outline of the bar at this width, starting at (x, x): two sides, and space for the block that lands between them. */
+  function barShape (width, x = 0) {
+    const [height, gap, deep] = [68, 70, 40] // of the bar, and of the space for the block
+    const side = (width - gap) / 2
+    return `M${x + 14} ${x}h${side - 20}q6 0 6 6v${deep - 18}q0 12 12 12h${gap - 24}q12 0 12 -12v${18 - deep}q0 -6 6 -6h${side - 20}q14 0 14 14v${height - 38}q0 24 -24 24h${48 - width}q-24 0 -24 -24v${38 - height}q0 -14 14 -14z`
+  }
+  function drawBar () {
+    const width = $('#bar').clientWidth
+    if (!width) return
+    for (const path of $('#bar').querySelectorAll('mask path, clipPath path, .bar-shadow, .bar-solid, .bar-rim')) path.setAttribute('d', barShape(width))
+    // The glass is larger than the bar and cut to shape: near the edge of a blur, some viewers let sharp text through.
+    $('#bar-glass').style.clipPath = `path('${barShape(width, 40)}')`
+  }
+  new ResizeObserver(drawBar).observe($('#bar'))
 
   // ---------- hero ----------
   function renderHero (stats) {
@@ -595,7 +611,7 @@
     $('#hero').classList.toggle('is-calm', !loading.length)
     $('.hero-value').classList.toggle('is-wide', loading.length > 0 && number.length > 3 && !number.includes('.'))
     $('#hero-label').hidden = !loading.length
-    $('#brand').toggleAttribute('hidden', loading.length > 0)
+    $('#brand').hidden = torrents.length > 0
     $('#start').hidden = torrents.length > 0
     $('#hero-label').textContent = label
     $('#hero-arrow').toggleAttribute('hidden', !loading.length)
@@ -688,6 +704,7 @@
     if (!ready && text.length >= 3) searchTimer = setTimeout(search, 500)
     if (!text) clearResults()
   }
+  const startTyping = () => setTimeout(() => addInput.focus({ preventScroll: true }), 250)
   function clearResults () {
     searchRun++
     shownSearch = ''
@@ -855,11 +872,16 @@
     $('#add-error').textContent = ''
     openSheet('sheet-add')
   }
+  /** Both open the same screen: Search starts with typing, the block with everything you can do. */
   function openAdd () {
     $('#add-error').textContent = ''
     openSheet('sheet-add')
   }
   $('#open-add').addEventListener('click', openAdd)
+  $('#open-search').addEventListener('click', () => {
+    openAdd()
+    startTyping()
+  })
   const canPaste = Boolean(window.isSecureContext && navigator.clipboard && navigator.clipboard.readText)
   async function paste () {
     try { addInput.value = (await navigator.clipboard.readText()).trim() } catch {}
@@ -869,7 +891,7 @@
   $('#paste-magnet').addEventListener('click', paste)
 
   // The first screen, while there is nothing in the list.
-  $('#start-search').addEventListener('click', openAdd)
+  $('#start-search').addEventListener('click', () => $('#open-search').click())
   $('#start-link').addEventListener('click', () => {
     openAdd()
     if (canPaste) paste()
@@ -999,12 +1021,12 @@
 
   let renderedFilesFor = null
   function renderDetail (d) {
-    const { title, facts } = parseName(d.name)
+    const { title, facts: known } = parseName(d.name)
     const files = d.files || []
     const done = isReady(d)
     updateCover(detailCover, d)
     $('#detail-name').textContent = title
-    $('#detail-meta').textContent = [...facts, d.length ? bytes(d.length) : null, d.fileCount > 1 ? count(d.fileCount, 'file') : null].filter(Boolean).join(' · ')
+    $('#detail-meta').textContent = facts(...known, d.length ? bytes(d.length) : null, d.fileCount > 1 ? count(d.fileCount, 'file') : null)
 
     const errBox = $('#detail-error')
     errBox.hidden = !d.error
@@ -1012,7 +1034,7 @@
 
     $('#detail-progress').hidden = done || d.status === 'metadata'
     $('#detail-percent').textContent = pct(d.progress)
-    $('#detail-amount').textContent = amount(d.downloaded, d.length)
+    $('#detail-amount').textContent = amount(d.downloaded, d.length).replace(/ (?!of)/g, '\u00a0')
     $('#detail-left').textContent = d.status === 'paused' ? 'Paused' : eta(d.eta)
     updatePieces(d)
     $('#detail-piece-note').textContent = d.pieceCount
@@ -1083,25 +1105,52 @@
 
   // Each block is a slice of the torrent; the more of it has arrived, the
   // stronger the colour. Without live data it falls back to plain progress.
-  // The blocks make a U: seven rows of two poles, then eight whole rows. They
-  // fill from the bottom up, and small torrents are stretched to fit.
-  const ROWS = Array.from({ length: 15 }, (_, i) => i < 7 ? 16 : 28)
-  const CELLS = ROWS.reduce((a, b) => a + b) // 336, as many as the engine sends
-  function updatePieces (d) {
-    const box = $('#detail-pieces')
-    if (box.children.length === 1) box.append(...Array.from({ length: CELLS }, () => h('i')))
-    const map = d.pieces || '9'.repeat(Math.round(d.progress * CELLS)).padEnd(CELLS, '0')
-    let part = 0
-    let start = CELLS
-    for (const wide of [...ROWS].reverse()) {
-      start -= wide
-      for (let i = 0; i < wide; i++, part++) {
-        const level = map[Math.floor(part * map.length / CELLS)]
-        const name = level === '0' ? '' : `p${level}`
-        const cell = box.children[1 + start + i] // the first one is the space between the poles
-        if (cell.className !== name) cell.className = name
+  // The blocks fill an arrow of three stones, from its tip up. One stone falls
+  // between the two halves of the head. Corners count in blocks: 28 wide, 17 high.
+  const HALF = [[0, 5.4], [9.4, 5.4], [9.4, 7.2], [13.7, 10.9], [13.7, 17]]
+  const STONES = [[[10, 0], [18, 0], [18, 7], [14, 10.4], [10, 7]], HALF, HALF.map(([x, y]) => [28 - x, y])]
+  function isInside (corners, x, y) {
+    let inside = false
+    corners.forEach(([x1, y1], i) => {
+      const [x2, y2] = corners[(i + 1) % corners.length]
+      if ((y1 > y) !== (y2 > y) && x < (x2 - x1) * (y - y1) / (y2 - y1) + x1) inside = !inside
+    })
+    return inside
+  }
+  /** Every block that shows in one of the stones, the lowest first. */
+  function buildPieces () {
+    const cells = []
+    STONES.forEach((corners, n) => {
+      const cut = svgEl('clipPath', { id: `stone-${n}` })
+      cut.append(svgEl('path', { d: `M${corners.map(([x, y]) => `${x * 10} ${y * 10}`).join('L')}z` }))
+      const stone = svgEl('g', { 'clip-path': `url(#stone-${n})` })
+      for (let y = 0; y < 17; y++) {
+        for (let x = 0; x < 28; x++) {
+          if (![[0.1, 0.1], [0.9, 0.1], [0.5, 0.5], [0.1, 0.9], [0.9, 0.9]].some(([a, b]) => isInside(corners, x + a, y + b))) continue
+          const el = svgEl('rect', { x: x * 10 + 0.8, y: y * 10 + 0.8, width: 8.4, height: 8.4, rx: 0.8 })
+          stone.append(el)
+          cells.push({ el, place: (17 - y) * 28 + x })
+        }
       }
-    }
+      $('#detail-pieces').append(cut, stone)
+    })
+    return cells.sort((a, b) => a.place - b.place).map(c => c.el)
+  }
+  let blocks = null
+  function updatePieces (d) {
+    if (!blocks) blocks = buildPieces()
+    const count = blocks.length
+    const map = d.pieces || '9'.repeat(Math.round(d.progress * count)).padEnd(count, '0')
+    blocks.forEach((el, i) => {
+      // The engine sends up to 336 slices, small torrents have fewer.
+      const from = Math.floor(i * map.length / count)
+      const slices = [...map.slice(from, Math.max(from + 1, Math.floor((i + 1) * map.length / count)))].map(Number)
+      const mean = slices.reduce((a, b) => a + b) / slices.length
+      const level = mean === 0 || mean === 9 ? mean : Math.min(8, Math.max(1, Math.round(mean)))
+      if (el._level === level) return
+      el._level = level
+      el.setAttribute('class', level ? `p${level}` : '')
+    })
   }
 
   /** The file "Play" should open: the biggest one this phone can show. */
@@ -1327,11 +1376,11 @@
 
   function openMenu (t) {
     menuFor = t
-    const { title, facts } = parseName(t.name)
+    const { title, facts: known } = parseName(t.name)
     updateCover(menuCover, t)
     $('#menu-name').textContent = title
     const state = t.status === 'seeding' || isReady(t) ? 'Complete' : t.status === 'metadata' ? 'Fetching metadata' : t.status === 'error' ? 'Stopped' : pct(t.progress)
-    $('#menu-meta').textContent = join(state, ...facts, t.length ? bytes(t.length) : null)
+    $('#menu-meta').textContent = facts(state, ...known, t.length ? bytes(t.length) : null)
     $('#menu-play').hidden = !(t.status === 'seeding' && ['video', 'audio', 'image'].includes(t.kind))
     setButton($('#menu-play'), 'play', t.kind === 'image' ? 'View' : 'Play')
     $('#menu-out').hidden = !(onPhone && t.status === 'seeding')
