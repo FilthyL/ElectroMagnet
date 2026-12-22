@@ -14,6 +14,7 @@ import { Engine } from './engine.js'
 import { installEgressGuard } from './egress.js'
 import { Auth, SECURITY_HEADERS, hostAllowed, sameOriginWrite } from './security.js'
 import { InputError, MAX_TORRENT_BYTES } from './sanitize.js'
+import { ArchiveSearch } from './search.js'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const PUBLIC_DIR = path.join(ROOT, 'public')
@@ -100,6 +101,7 @@ export async function createApp (config = loadConfig()) {
   })
   await engine.init()
   const staticFiles = loadStatic()
+  const archive = new ArchiveSearch({ fetch: config.fetch }) // config.fetch is only set by tests
 
   const isSecure = req => Boolean(req.socket.encrypted) ||
     (config.trustProxy && req.headers['x-forwarded-proto'] === 'https')
@@ -263,6 +265,24 @@ export async function createApp (config = loadConfig()) {
     if (pathname === '/api/settings') {
       if (method === 'GET') return send(res, 200, { ...engine.settings, downloadDir: engine.downloadDir })
       if (method === 'POST') return send(res, 200, engine.applySettings(await readJson(req)))
+    }
+
+    if (pathname === '/api/search') {
+      if (method === 'GET') {
+        return send(res, 200, { results: await archive.search(query.get('q'), query.get('kind') || 'all') })
+      }
+      if (method === 'POST') {
+        const { id, title } = await readJson(req)
+        return send(res, 201, await engine.addTorrentFile(await archive.torrent(id), title))
+      }
+    }
+    if (pathname === '/api/search/cover' && method === 'GET') {
+      const { body, type } = await archive.cover(query.get('id'))
+      return send(res, 200, body, {
+        'Content-Type': type,
+        'Cache-Control': 'private, max-age=86400',
+        'Content-Security-Policy': "default-src 'none'; sandbox"
+      })
     }
 
     if (pathname === '/api/torrents') {

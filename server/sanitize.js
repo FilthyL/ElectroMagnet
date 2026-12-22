@@ -225,5 +225,5 @@ export function magnetFor (parsed) {
 export function displayName (name, fallback) {
   if (typeof name !== 'string' || name.length === 0) return fallback
   const clean = name.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, '').trim()
-  return (clean || fallback).slice(0, 300)
+  return clean ? clean.slice(0, 300) : fallback
 }

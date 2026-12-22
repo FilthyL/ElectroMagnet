@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">appleechers</string>
+    <string name="share_label">Add torrent</string>
+    <string name="connect_title">Find your computer</string>
+    <string name="connect_help">Start appleechers on your computer, then type the “On your phone” address it shows. Use the same Wi‑Fi.</string>
+    <string name="connect_hint">192.168.1.20:8787</string>
+    <string name="connect_button">Continue</string>
+    <string name="error_address">That doesn’t look like an address. Try something like 192.168.1.20:8787.</string>
+    <string name="error_insecure">Plain http only works on your home network. Use an https address.</string>
+    <string name="error_unreachable">Can’t reach your computer. Check that appleechers is running and that both are on the same Wi‑Fi.</string>
+    <string name="error_torrent">That .torrent file couldn’t be opened.</string>
+    <string name="error_no_picker">No app on this phone can choose files.</string>
+    <string name="saving">Saving to Downloads</string>
+</resources>

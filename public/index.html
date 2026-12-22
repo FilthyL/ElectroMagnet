@@ -52,7 +52,7 @@
 
     <div class="dock">
       <button id="open-add" class="add" type="button">
-        <span class="add-label"><span data-icon="magnet"></span>Add magnet or .torrent</span>
+        <span class="add-label"><span data-icon="search"></span>Search or add a torrent</span>
         <span class="add-plus" data-icon="plus"></span>
       </button>
     </div>
@@ -61,26 +61,36 @@
   <!-- Sheets -->
   <div id="scrim" class="scrim" hidden></div>
 
-  <section id="sheet-add" class="sheet" role="dialog" aria-modal="true" aria-labelledby="add-title" hidden>
+  <section id="sheet-add" class="sheet sheet-tall" role="dialog" aria-modal="true" aria-labelledby="add-title" hidden>
     <header class="sheet-bar">
       <h2 id="add-title">Add torrent</h2>
       <button class="round" type="button" aria-label="Close" data-close data-icon="close"></button>
     </header>
     <form id="add-form" autocomplete="off">
-      <label class="sr-only" for="add-magnet">Magnet link</label>
+      <label class="sr-only" for="add-magnet">Search, or paste a magnet link</label>
       <div class="paste">
-        <textarea id="add-magnet" rows="4" placeholder="Paste a magnet link"
-                  autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="8192"></textarea>
+        <span data-icon="search"></span>
+        <input id="add-magnet" type="text" inputmode="search" enterkeyhint="search" placeholder="Search or paste a magnet link"
+               autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="8192">
         <button id="paste-magnet" class="capsule" type="button" hidden>Paste</button>
       </div>
-      <label class="line file-pick" for="add-file">
+      <div id="kinds" class="kinds" role="group" aria-label="Kind">
+        <button type="button" data-kind="all" aria-pressed="true">All</button>
+        <button type="button" data-kind="video" aria-pressed="false">Films</button>
+        <button type="button" data-kind="audio" aria-pressed="false">Audio</button>
+        <button type="button" data-kind="book" aria-pressed="false">Books</button>
+        <button type="button" data-kind="software" aria-pressed="false">Software</button>
+      </div>
+      <p id="add-error" class="form-error" role="alert"></p>
+      <button id="add-submit" class="primary" type="submit" hidden>Start download</button>
+      <label id="file-pick" class="line file-pick" for="add-file">
         <span id="add-file-label">Choose a .torrent file</span>
         <span data-icon="chevron" aria-hidden="true"></span>
       </label>
       <input id="add-file" class="sr-only" type="file" accept=".torrent,application/x-bittorrent">
-      <p id="add-error" class="form-error" role="alert"></p>
-      <button id="add-submit" class="primary" type="submit">Start download</button>
     </form>
+    <ul id="results"></ul>
+    <p id="search-note" class="soft search-note" role="status">Search free films, music, books and software from the Internet Archive.</p>
   </section>
 
   <section id="sheet-detail" class="sheet sheet-tall" role="dialog" aria-modal="true" aria-labelledby="detail-name" hidden>
@@ -141,8 +151,8 @@
       <button class="secondary" type="submit">Save limits</button>
     </form>
 
-    <h3 class="section">Use it like an app</h3>
-    <p class="soft">In Safari, tap Share, then Add to Home Screen. Open the new icon and sign in with a pairing code.</p>
+    <h3 id="install-title" class="section">Use it like an app</h3>
+    <p id="install-help" class="soft">In Safari, tap Share, then Add to Home Screen. Open the new icon and sign in with a pairing code.</p>
     <div id="pair-box" class="pair" hidden>
       <span id="pair-code" class="pair-code"></span>
       <span id="pair-expiry" class="soft"></span>

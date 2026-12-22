@@ -1,15 +1,20 @@
 # appleechers
 
-A good-looking torrent client you run on your computer and control from your iPhone.
+A good-looking torrent client you run on your computer and control from your iPhone or Android phone.
 Signal yellow on black or white, following your phone's light and dark mode. Messy names like `Some.Film.1968.1080p-GRP` are shown as clean titles, and each torrent has a live map of the pieces that have arrived.
 
 ![Screens, shown with sample torrents](docs/screens.png)
 
-## Why it runs on your computer
+## How it works
 
-Apple doesn't allow torrent clients in the App Store, and iOS stops apps from downloading in the background.
-So the downloading happens on your computer, and your iPhone gets a full-screen app (added to the Home Screen from Safari) to control it.
-You can add magnet links or `.torrent` files, pause, resume and remove torrents, set speed limits, and play or save finished files on the phone.
+The downloading happens on your computer, so it keeps going when your phone is locked, and your phone is a full-screen remote for it.
+(Apple doesn't allow torrent clients in the App Store, so this is also what makes it work on an iPhone.)
+You can search for torrents, add magnet links or `.torrent` files, pause, resume and remove torrents, set speed limits, and play or save finished files on the phone.
+
+## Search
+
+Tap **Search or add a torrent** and type. Results come from the [Internet Archive](https://archive.org): free films, music, books and software, nearly all available as torrents.
+Your computer does the searching, so your phone never contacts other sites. Archive torrents include every format of an item, so they can be large.
 
 ## Try it on your iPhone
 
@@ -29,6 +34,26 @@ npm start
 4. The Home Screen app keeps its own login, separate from Safari. In Safari, open **Settings → Get a pairing code**, then type that code into the Home Screen app.
 
 If the phone can't connect, allow Node through your computer's firewall when it asks. You can also type the address the terminal shows (for example `http://192.168.1.20:8787`) into Safari, and paste the access key.
+
+## Android app
+
+The `android/` folder is a small native app. On top of what the web version does, it opens magnet links and `.torrent` files from any other app, and saves files to Downloads. It needs Android 10 or newer.
+
+To build it, open the `android` folder in Android Studio, or, with the Android SDK installed, run this inside it:
+
+```bash
+./gradlew assembleRelease
+```
+
+The app is written to `android/app/build/outputs/apk/release/app-release.apk`. Copy it to your phone and open it to install. Android will ask you to allow installing from that app.
+
+1. Start appleechers on your computer (`npm start`) and put the phone on the same Wi-Fi.
+2. Open the app and type the "On your phone" address from the terminal, for example `192.168.1.20:8787`.
+3. Enter the access key, or a pairing code.
+
+To switch computers, sign out in Settings, then press Back.
+
+Without your own signing key the app is signed with that computer's debug key. That's fine for your own phone, but Android only accepts updates signed with the same key. `android/app/build.gradle` explains how to use your own.
 
 ### Settings (environment variables)
 
@@ -58,6 +83,8 @@ These are the protections built in. `npm test` covers most of them.
   - Tracker and web seed requests over HTTP are checked against private IP ranges, including after DNS lookups and redirects, so a torrent can't use them to probe your router or other devices. UDP and WebSocket trackers are only checked by address, not after the DNS lookup.
   - Peer addresses hard-coded into magnet links are ignored.
   - Uploads are limited in size, file count and piece size.
+- **Search.** The server only ever contacts `https://archive.org` and its subdomains, refuses redirects anywhere else, limits how much it reads, and strips anything typed down to plain words. Pictures are checked by their contents.
+- **Android app.** The page gets no access to the phone, and the app won't open any address but your computer's. Plain `http` is refused for anything outside your local or private network. Links from other apps only fill in the add screen; nothing downloads until you confirm.
 - **Dependencies.** `npm audit` flags the `ip` package, but only the tracker *server* code uses it, and this app never runs that code.
 
 **Please don't** port-forward this app to the internet. To use it away from home, use a private network such as Tailscale (`*.ts.net` names are already allowed).

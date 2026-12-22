@@ -78,6 +78,7 @@ export class Engine {
       const entry = {
         infoHash: item.infoHash,
         name: displayName(item.name, item.infoHash),
+        title: displayName(item.title, null),
         addedAt: Number(item.addedAt) || Date.now(),
         completedAt: Number(item.completedAt) || null,
         paused: Boolean(item.paused),
@@ -107,14 +108,15 @@ export class Engine {
     return this._add(parsed)
   }
 
-  async addTorrentFile (bytes) {
+  /** `title` is shown instead of the torrent's own name, which is often a file name. */
+  async addTorrentFile (bytes, title = null) {
     const parsed = await parseTorrentFileInput(bytes, this.downloadDir)
-    const entry = this._add(parsed)
+    const entry = this._add(parsed, title)
     await this._writeTorrentFile(parsed.infoHash, bytes)
     return entry
   }
 
-  _add (parsed) {
+  _add (parsed, title = null) {
     if (this.entries.has(parsed.infoHash)) {
       throw new InputError('That torrent is already in your list.', 409)
     }
@@ -124,6 +126,7 @@ export class Engine {
     const entry = {
       infoHash: parsed.infoHash,
       name: displayName(parsed.name, parsed.infoHash),
+      title: displayName(title, null),
       addedAt: Date.now(),
       completedAt: null,
       paused: false,
@@ -287,7 +290,7 @@ export class Engine {
       length: f.length,
       progress: live?.[index] ? (live[index].done ? 1 : round(live[index].progress)) : (entry.progress === 1 ? 1 : null)
     }))
-    return { ...this._summary(entry), magnet: entry.magnet, files, ...this._pieces(entry) }
+    return { ...this._summary(entry), torrentName: entry.name, magnet: entry.magnet, files, ...this._pieces(entry) }
   }
 
   /** The live WebTorrent file object for streaming, or an error explaining why not. */
@@ -330,7 +333,7 @@ export class Engine {
     const remaining = live && t.ready && !t.done ? t.timeRemaining : null
     return {
       infoHash: entry.infoHash,
-      name: entry.name,
+      name: entry.title || entry.name,
       status,
       error: entry.error,
       length: entry.length,
@@ -427,6 +430,7 @@ export class Engine {
       torrents: [...this.entries.values()].map(e => ({
         infoHash: e.infoHash,
         name: e.name,
+        title: e.title,
         addedAt: e.addedAt,
         completedAt: e.completedAt,
         paused: e.paused || Boolean(e.error && e.error.startsWith('Blocked')),
@@ -481,7 +485,7 @@ export function coverIndex (files) {
   const pictures = (files || [])
     .map((f, index) => ({ index, name: f.name, length: f.length }))
     .filter(f => COVER_TYPES.includes(extension(f.name)) && f.length > 0 && f.length <= MAX_COVER_BYTES)
-  const named = pictures.find(f => /^(cover|poster|folder|front|album|artwork)\b/i.test(f.name))
+  const named = pictures.find(f => /^(cover|poster|folder|front|album|artwork|__ia_thumb)\b/i.test(f.name))
   if (named) return named.index
   return pictures.length === 1 ? pictures[0].index : null
 }

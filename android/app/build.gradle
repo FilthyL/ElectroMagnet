@@ -1,0 +1,56 @@
+plugins {
+    id 'com.android.application'
+}
+
+// To sign with your own key, create android/keystore.properties (never commit it):
+//   storeFile=/path/to/key.jks
+//   storePassword=...
+//   keyAlias=...
+//   keyPassword=...
+def keyFile = rootProject.file('keystore.properties')
+def key = new Properties()
+if (keyFile.exists()) keyFile.withInputStream { key.load(it) }
+
+android {
+    namespace 'app.appleechers'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'app.appleechers'
+        minSdk 29
+        targetSdk 35
+        versionCode 1
+        versionName '1.0'
+    }
+    signingConfigs {
+        if (keyFile.exists()) {
+            own {
+                storeFile file(key['storeFile'])
+                storePassword key['storePassword']
+                keyAlias key['keyAlias']
+                keyPassword key['keyPassword']
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            // Without your own key it is signed with this computer's debug key,
+            // which is fine for installing on your own phone.
+            signingConfig keyFile.exists() ? signingConfigs.own : signingConfigs.debug
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    testOptions { unitTests { includeAndroidResources = true } }
+    lint { abortOnError true; textReport true }
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.15.1'
+}

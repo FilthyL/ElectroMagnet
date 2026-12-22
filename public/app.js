@@ -12,7 +12,8 @@
   const ICONS = {
     settings: [['s', 'M4 8h9M19 8h1M4 16h1M11 16h9'], ['s', 'M16 5.6a2.4 2.4 0 1 1 0 4.8 2.4 2.4 0 0 1 0-4.8zM8 13.6a2.4 2.4 0 1 1 0 4.8 2.4 2.4 0 0 1 0-4.8z']],
     plus: [['s', 'M12 5v14M5 12h14']],
-    magnet: [['s', 'M5.5 19v-8.5a6.5 6.5 0 0 1 13 0V19h-4.5v-8.5a2 2 0 0 0-4 0V19zM5.5 15h4.5M14 15h4.5']],
+search: [['s', 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5L20 20']],
+    check: [['s', 'M5 12.5l4.5 4.5L19 7.5']],
     close: [['s', 'M6.5 6.5l11 11M17.5 6.5l-11 11']],
     chevron: [['s', 'M9 5.5l6.5 6.5L9 18.5']],
     save: [['s', 'M12 4v11M7.5 11l4.5 4.5 4.5-4.5M5 20h14']],
@@ -219,6 +220,7 @@
     $('#login').hidden = true
     $('#app').hidden = false
     startPolling()
+    showOffered()
   }
   async function signIn (secret) {
     const err = $('#login-error')
@@ -463,13 +465,129 @@
     }
   }
 
-  // ---------- add ----------
+  // ---------- add and search ----------
+  // One box: a magnet link is added, anything else is a search.
   const fileInput = $('#add-file')
-  fileInput.addEventListener('change', () => {
-    const f = fileInput.files[0]
-    $('#add-file-label').textContent = f ? f.name : 'Choose a .torrent file'
-    $('.file-pick').classList.toggle('has-file', Boolean(f))
+  const addInput = $('#add-magnet')
+  const isMagnet = text => /^magnet:/i.test(text.trim())
+  let kind = 'all'
+  let searchTimer = null
+  let searchRun = 0
+  let shownSearch = ''
+
+  function updateAdd () {
+    const file = fileInput.files[0]
+    const text = addInput.value.trim()
+    const ready = Boolean(file) || isMagnet(text)
+    $('#add-file-label').textContent = file ? file.name : 'Choose a .torrent file'
+    $('#file-pick').classList.toggle('has-file', Boolean(file))
+    $('#file-pick').hidden = !file && text !== ''
+    $('#add-submit').hidden = !ready
+    $('#kinds').hidden = ready
+    $('#search-note').hidden = ready
+    $('#results').hidden = ready
+    clearTimeout(searchTimer)
+    if (!ready && text.length >= 3) searchTimer = setTimeout(search, 500)
+    if (!text) clearResults()
+  }
+  function clearResults () {
+    searchRun++
+    shownSearch = ''
+    $('#results').replaceChildren()
+    $('#search-note').textContent = 'Search free films, music, books and software from the Internet Archive.'
+  }
+
+  async function search () {
+    clearTimeout(searchTimer)
+    const text = addInput.value.trim()
+    if (!text || isMagnet(text) || shownSearch === `${kind} ${text}`) return
+    shownSearch = `${kind} ${text}`
+    const run = ++searchRun
+    const note = $('#search-note')
+    $('#add-error').textContent = ''
+    $('#results').classList.add('is-loading')
+    note.textContent = 'Searching…'
+    try {
+      const { results } = await api(`/api/search?${new URLSearchParams({ q: text, kind })}`)
+      if (run !== searchRun) return
+      $('#results').replaceChildren(...results.map(resultRow))
+      note.textContent = results.length ? 'From the Internet Archive' : 'Nothing found. Try fewer or different words.'
+    } catch (e) {
+      if (run !== searchRun) return
+      shownSearch = ''
+      $('#results').replaceChildren()
+      note.textContent = e.status === 401 ? '' : e.message
+    } finally {
+      if (run === searchRun) $('#results').classList.remove('is-loading')
+    }
+  }
+
+  const compact = n => n >= 1e6 ? `${(n / 1e6).toFixed(1).replace('.0', '')}M` : n >= 1e3 ? `${Math.round(n / 1e3)}K` : String(n)
+  const resultCoverUrl = r => `/api/search/cover?${new URLSearchParams({ id: r.id })}`
+  function resultRow (r) {
+    const type = KINDS.includes(r.kind) ? r.kind : 'other'
+    const cover = h('div', { class: 'cover c4', 'aria-hidden': 'true' }, icon(type))
+    const img = h('img', { alt: '', loading: 'lazy', decoding: 'async' })
+    img.addEventListener('error', () => img.remove())
+    img.src = resultCoverUrl(r)
+    cover.append(img)
+    const button = h('button', { class: 'row-toggle result-add', type: 'button', 'aria-label': `Download ${r.title}` }, h('span', {}, icon('plus')))
+    button.addEventListener('click', async () => {
+      button.disabled = true
+      try {
+        const added = await api('/api/search', { method: 'POST', json: { id: r.id, title: r.title } })
+        toast(`Added ${parseName(added.name).title}`)
+        refresh()
+      } catch (e) {
+        if (e.status !== 409) { // 409: already in the list, so show it as added
+          button.disabled = false
+          if (e.status !== 401) toast(e.message, 'err')
+          return
+        }
+        toast(e.message)
+      }
+      button.firstChild.replaceChildren(icon('check'))
+      button.setAttribute('aria-label', `${r.title} added`)
+    })
+    return h('li', { class: 'row' },
+      h('div', { class: 'row-main' }, cover,
+        h('div', { class: 'row-text' },
+          h('div', { class: 'row-title', text: r.title }),
+          h('div', { class: 'row-note', text: join(r.year, r.size ? bytes(r.size) : null, r.downloads ? `${compact(r.downloads)} downloads` : null) }))),
+      button)
+  }
+
+  $('#kinds').addEventListener('click', e => {
+    const chosen = e.target.closest('[data-kind]')
+    if (!chosen) return
+    kind = chosen.dataset.kind
+    for (const b of $('#kinds').children) b.setAttribute('aria-pressed', String(b === chosen))
+    search()
   })
+  addInput.addEventListener('input', updateAdd)
+  fileInput.addEventListener('change', updateAdd)
+
+  // Something to add that came from outside the page. It waits for sign-in.
+  let offered = null
+  function offerAdd (item) {
+    offered = item
+    if (!$('#app').hidden) showOffered()
+  }
+  function showOffered () {
+    if (!offered) return
+    const { magnet, file } = offered
+    offered = null
+    $('#add-form').reset()
+    if (magnet) addInput.value = magnet
+    if (file) {
+      const picked = new DataTransfer()
+      picked.items.add(file)
+      fileInput.files = picked.files
+    }
+    updateAdd()
+    $('#add-error').textContent = ''
+    openSheet('sheet-add')
+  }
   $('#open-add').addEventListener('click', () => {
     $('#add-error').textContent = ''
     openSheet('sheet-add')
@@ -478,7 +596,8 @@
   if (window.isSecureContext && navigator.clipboard && navigator.clipboard.readText) {
     pasteBtn.hidden = false
     pasteBtn.addEventListener('click', async () => {
-      try { $('#add-magnet').value = (await navigator.clipboard.readText()).trim() } catch {}
+      try { addInput.value = (await navigator.clipboard.readText()).trim() } catch {}
+      updateAdd()
     })
   }
   $('#add-form').addEventListener('submit', async e => {
@@ -487,10 +606,10 @@
     const submit = $('#add-submit')
     err.textContent = ''
     const file = fileInput.files[0]
-    const magnet = $('#add-magnet').value.trim()
-    if (!file && !magnet) {
-      err.textContent = 'Paste a magnet link or choose a .torrent file.'
-      return
+    const magnet = addInput.value.trim()
+    if (!file && !isMagnet(magnet)) {
+      addInput.blur() // puts the keyboard away so the results are visible
+      return search()
     }
     submit.disabled = true
     try {
@@ -506,7 +625,7 @@
         added = await api('/api/torrents', { method: 'POST', json: { magnet } })
       }
       $('#add-form').reset()
-      fileInput.dispatchEvent(new Event('change'))
+      updateAdd()
       closeSheet()
       toast(`Added ${parseName(added.name).title}`, 'ok')
       refresh()
@@ -589,7 +708,7 @@
       ['Added', new Date(d.addedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'long' })],
       ['Uploaded', join(bytes(d.uploaded), ratio(d))],
       ['Info hash', d.infoHash],
-      ['Original name', d.name]
+      ['Original name', d.torrentName || d.name]
     ]
     $('#detail-info').replaceChildren(...info.map(([k, v]) => h('div', {}, h('dt', { text: k }), h('dd', { text: v }))))
 
@@ -746,6 +865,12 @@
   $('#viewer-close').addEventListener('click', closeViewer)
 
   // ---------- settings ----------
+  if (/; wv\)/.test(navigator.userAgent)) {
+    $('#install-title').textContent = 'Add another device'
+    $('#install-help').textContent = 'Get a code to sign in on another phone, tablet or computer.'
+  } else if (/Android/.test(navigator.userAgent)) {
+    $('#install-help').textContent = 'In Chrome, open the menu, then tap Add to Home screen.'
+  }
   let pairTimer = null
   $('#open-settings').addEventListener('click', async () => {
     openSheet('sheet-settings')
@@ -797,17 +922,38 @@
   // A QR code from the terminal opens /#key=..., which signs this device in.
   // The key lives in the URL fragment, which browsers never send to servers,
   // and is wiped from the address bar and history straight away.
-  async function keyFromUrl () {
-    const m = /^#key=([A-Za-z0-9_-]{20,100})$/.exec(location.hash)
-    if (location.hash) history.replaceState(null, '', location.pathname)
-    if (!m) return false
-    await signIn(m[1])
-    return true
+  //
+  // The Android app opens /#add=<magnet link>. That only fills in the add
+  // sheet; nothing starts until you tap the button.
+  async function readHash () {
+    const hash = location.hash
+    if (hash) history.replaceState(null, '', location.pathname)
+    const key = /^#key=([A-Za-z0-9_-]{20,100})$/.exec(hash)
+    if (key) {
+      await signIn(key[1])
+      return true
+    }
+    if (hash.startsWith('#add=')) {
+      let magnet = ''
+      try { magnet = decodeURIComponent(hash.slice(5)) } catch {}
+      if (/^magnet:\?/i.test(magnet) && magnet.length <= 8192) offerAdd({ magnet })
+    }
+    return false
   }
-  window.addEventListener('hashchange', keyFromUrl)
+  window.addEventListener('hashchange', readHash)
+
+  // A .torrent file opened on an Android phone arrives this way.
+  window.addEventListener('appleechers:torrent', e => {
+    try {
+      const data = Uint8Array.from(atob(e.detail.data), c => c.charCodeAt(0))
+      offerAdd({ file: new File([data], String(e.detail.name).slice(0, 200), { type: 'application/x-bittorrent' }) })
+    } catch {
+      toast('That .torrent file couldn’t be opened', 'err')
+    }
+  })
 
   async function boot () {
-    if (await keyFromUrl()) return
+    if (await readHash()) return
     try {
       const s = await api('/api/session')
       if (s.authenticated) showApp()
