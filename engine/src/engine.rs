@@ -14,7 +14,7 @@ use librqbit::dht::DhtPersistenceConfig;
 use librqbit::limits::LimitsConfig;
 use librqbit::storage::StorageFactoryExt;
 use librqbit::{
-    AddTorrent, AddTorrentOptions, AddTorrentResponse, Api, DhtSessionConfig, ListenerOptions, ManagedTorrent, Session, SessionOptions,
+    AddTorrent, AddTorrentOptions, AddTorrentResponse, Api, ConnectionOptions, DhtSessionConfig, ListenerOptions, ManagedTorrent, PeerConnectionOptions, Session, SessionOptions,
     SessionPersistenceConfig, TorrentStats, TorrentStatsState,
 };
 use parking_lot::Mutex;
@@ -38,6 +38,13 @@ const MIN_RATE: u32 = 16 * 1024; // one block, the least that can be asked for a
 const HISTORY_LENGTH: usize = 90; // seconds of download speed kept for the graph
 const MAP_CELLS: usize = 336; // squares in the piece map on the detail screen
 const MAX_COVER_BYTES: u64 = 4 * 1024 * 1024;
+/// Public meeting points, added to public torrents that name few of their own. They speed up finding people.
+const TRACKERS: [&str; 4] = [
+    "udp://tracker.opentrackr.org:1337/announce",
+    "udp://open.stealth.si:80/announce",
+    "udp://tracker.torrent.eu.org:451/announce",
+    "udp://exodus.desync.com:6969/announce",
+];
 const BLOCKED: &str = "Blocked: this torrent tried to write files outside your downloads folder.";
 
 const KINDS: [(&str, &[&str]); 6] = [
@@ -89,7 +96,7 @@ struct Run {
     /// Set while asking other people what the torrent contains.
     looking: Option<AbortHandle>,
     handle: Option<ManagedTorrentHandle>,
-    _seeds: Option<WebSeeds>,
+    seeds: Option<WebSeeds>,
 }
 
 #[derive(Default)]
@@ -186,6 +193,7 @@ impl Entry {
         let done = ready.as_ref().map_or_else(|| (self.progress * self.length as f64).round() as u64, |s| s.progress_bytes);
         let uploaded = ready.as_ref().map_or(0, |s| s.uploaded_bytes);
         let peers = live.map(|l| &l.snapshot.peer_stats);
+        let extra = self.run.as_ref().and_then(|r| r.seeds.as_ref()).map_or(0, WebSeeds::extra);
         let files = self.files();
         // Only offered once the picture has fully arrived and been verified.
         let cover = ready.as_ref().and_then(|s| cover_index(files).filter(|c| s.file_progress.get(*c) == Some(&files[*c].length)));
@@ -200,8 +208,8 @@ impl Entry {
             "uploaded": uploaded,
             "downloadSpeed": down,
             "uploadSpeed": live.map_or(0, |l| speed(l.upload_speed.mbps)),
-            "peers": peers.map_or(0, |p| p.live),
-            "seeds": peers.map_or(0, |p| p.live_seeders),
+            "peers": peers.map_or(0, |p| (p.live as usize).saturating_sub(extra)),
+            "seeds": peers.map_or(0, |p| (p.live_seeders as usize).saturating_sub(extra)),
             "eta": (status == "downloading" && down > 0).then(|| self.length.saturating_sub(done).div_ceil(down.max(1)) * 1000),
             "ratio": (ready.is_some() && self.length > 0).then(|| round(uploaded as f64 / self.length as f64)),
             "addedAt": self.added,
@@ -315,7 +323,7 @@ impl Engine {
         state.runs += 1;
         let id = state.runs;
         let Some(entry) = state.entries.get_mut(hash) else { return };
-        entry.run = Some(Run { id, looking: None, handle: None, _seeds: None });
+        entry.run = Some(Run { id, looking: None, handle: None, seeds: None });
         let (engine, hash) = (self.clone(), hash.to_owned());
         tokio::spawn(async move {
             if let Err(e) = engine.clone().bring_up(&hash, id).await {
@@ -376,7 +384,7 @@ impl Engine {
             true => None,
             false => Some(WebSeeds::start(self.http.clone(), meta.clone()).await?),
         };
-        peers.extend(seeds.as_ref().map(|s| s.address));
+        peers.extend(seeds.iter().flat_map(|s| &s.addresses));
 
         let _gate = self.gate.lock().await;
         if self.with_run(hash, id, |e| e.paused).unwrap_or(true) {
@@ -395,7 +403,7 @@ impl Engine {
             overwrite: true,
             output_folder: Some(self.config.downloads.to_string_lossy().into_owned()),
             initial_peers: Some(peers),
-            trackers: Some(meta.trackers.iter().map(|t| self.trackers.stand_in(t)).collect()),
+            trackers: Some(self.meeting_points(&meta.trackers, meta.private)),
             ..Default::default()
         };
         let handle = match self.session.add_torrent(AddTorrent::from_bytes(meta.bare()), Some(options)).await? {
@@ -404,7 +412,7 @@ impl Engine {
         };
         let kept = self.with_run(hash, id, |entry| {
             if let Some(run) = &mut entry.run {
-                (run.handle, run._seeds, run.looking) = (Some(handle.clone()), seeds, None);
+                (run.handle, run.seeds, run.looking) = (Some(handle.clone()), seeds, None);
             }
         });
         if kept.is_none() {
@@ -426,12 +434,19 @@ impl Engine {
         Ok(())
     }
 
+    /// Where to ask for people who share a torrent.
+    fn meeting_points(&self, own: &[String], private: bool) -> Vec<String> {
+        let more = TRACKERS.iter().filter(|t| !private && own.len() < TRACKERS.len() && !own.iter().any(|o| o == *t));
+        own.iter().map(|t| self.trackers.stand_in(t)).chain(more.map(|t| (*t).to_owned())).collect()
+    }
+
     /// Asks other people what a magnet link contains. Keeps trying until it is
     /// found or stopped, and only fails if the answer isn't acceptable.
     async fn look_up(self: Arc<Self>, magnet: Magnet) -> Checked<(Meta, Vec<SocketAddr>)> {
         let mut link = format!("magnet:?xt=urn:btih:{}", magnet.hash);
-        for tracker in &magnet.trackers {
-            link.push_str(&format!("&tr={}", crate::text::url_encode(&self.trackers.stand_in(tracker))));
+        // Links of private torrents always name their tracker, so without one it is public.
+        for tracker in self.meeting_points(&magnet.trackers, !magnet.trackers.is_empty()) {
+            link.push_str(&format!("&tr={}", crate::text::url_encode(&tracker)));
         }
         let mut wait = 5;
         loop {
@@ -784,6 +799,11 @@ async fn open_session(config: &Config, ipv4_only: bool) -> anyhow::Result<Arc<Se
         fastresume: true,
         persistence: Some(SessionPersistenceConfig::Json { folder: Some(resume) }),
         listen: (!config.offline).then(|| ListenerOptions { enable_upnp_port_forwarding: config.open_port, ipv4_only, ..Default::default() }),
+        // Many addresses on the list are gone by now; don't wait long for those.
+        connect: Some(ConnectionOptions {
+            peer_opts: Some(PeerConnectionOptions { connect_timeout: Some(Duration::from_secs(5)), ..Default::default() }),
+            ..Default::default()
+        }),
         default_storage_factory: Some(Folder { root: config.downloads.clone() }.boxed()),
         ratelimits: LimitsConfig::default(),
         runtime_worker_threads: Some(24),

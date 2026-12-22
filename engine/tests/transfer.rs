@@ -240,14 +240,16 @@ async fn a_magnet_link_that_leads_outside_the_folder_is_blocked() {
 // ---------- web seeds and web trackers ----------
 
 /// A web server that everything on the pretend internet leads to.
-async fn web(root: &Path, sent: Arc<AtomicU64>, damaged: bool) -> Http {
+/// `busy` counts the most requests that were waiting at the same time.
+async fn slow_web(root: &Path, sent: Arc<AtomicU64>, damaged: bool, delay: Duration, busy: Arc<AtomicU64>) -> Http {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let at = listener.local_addr().unwrap();
     let root = root.to_owned();
+    let now = Arc::new(AtomicU64::new(0));
     tokio::spawn(async move {
         loop {
             let (mut stream, _) = listener.accept().await.unwrap();
-            let (root, sent) = (root.clone(), sent.clone());
+            let (root, sent, now, busy) = (root.clone(), sent.clone(), now.clone(), busy.clone());
             tokio::spawn(async move {
                 let mut buffer = vec![0; 8192];
                 while let Ok(n @ 1..) = stream.read(&mut buffer).await {
@@ -267,6 +269,9 @@ async fn web(root: &Path, sent: Arc<AtomicU64>, damaged: bool) -> Http {
                     if damaged && name.ends_with("film.mp4") {
                         body[0] ^= 1;
                     }
+                    busy.fetch_max(now.fetch_add(1, Ordering::Relaxed) + 1, Ordering::Relaxed);
+                    tokio::time::sleep(delay).await;
+                    now.fetch_sub(1, Ordering::Relaxed);
                     let range = text.lines().find_map(|l| l.strip_prefix("range: bytes=")).unwrap();
                     let (from, to) = range.split_once('-').unwrap();
                     let part = &body[from.parse().unwrap()..=to.trim().parse::<usize>().unwrap()];
@@ -279,6 +284,10 @@ async fn web(root: &Path, sent: Arc<AtomicU64>, damaged: bool) -> Http {
         }
     });
     Http::with(Arc::new(move |_, _| Box::pin(TcpStream::connect(at))), rustls::RootCertStore::empty())
+}
+
+async fn web(root: &Path, sent: Arc<AtomicU64>, damaged: bool) -> Http {
+    slow_web(root, sent, damaged, Duration::ZERO, Default::default()).await
 }
 
 async fn online(http: Http, peers: Vec<SocketAddr>) -> Phone {
@@ -298,6 +307,21 @@ async fn web_seeds_alone_are_enough() {
     assert_files(&phone, &demo);
     let sent = sent.load(Ordering::Relaxed);
     assert!(sent < demo.meta.length * 11 / 10, "hardly anything is fetched twice: {sent}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_slow_web_seed_is_asked_for_several_pieces_at_once() {
+    let demo = demo(&["http://files.example.org/items/"]);
+    let (_session, _, folder) = someone(&demo, None).await;
+    let busy = Arc::new(AtomicU64::new(0));
+    let phone = online(slow_web(folder.path(), Default::default(), false, Duration::from_millis(100), busy.clone()).await, vec![]).await;
+    phone.upload(&demo.bytes).await;
+    let half = phone.until(&demo.meta.hash, |t| t["progress"].as_f64().is_some_and(|p| p > 0.3)).await;
+    assert_eq!((half["peers"].as_u64(), half["seeds"].as_u64()), (Some(1), Some(1)), "but it is still one place");
+    phone.until(&demo.meta.hash, done).await;
+    assert_files(&phone, &demo);
+    let busy = busy.load(Ordering::Relaxed);
+    assert!((5..=6).contains(&busy), "{busy} at once");
 }
 
 #[tokio::test(flavor = "multi_thread")]

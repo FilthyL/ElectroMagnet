@@ -1,0 +1,41 @@
+# Compares download speed with the last version that used Node.js.
+name: Speed
+
+on:
+  push:
+    branches: [rust]
+    paths: [.github/speed/**, .github/workflows/speed.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  race:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: v1.0.0-beta.2
+          path: old
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Build both
+        run: |
+          rustup toolchain install 1.97.0 --profile minimal
+          rustup default 1.97.0
+          (cd old && npm ci --silent)
+          (cd engine && cargo build --release --locked --bin electromagnet)
+      - name: Race
+        run: |
+          python3 .github/speed/race.py old node old/server/index.js
+          python3 .github/speed/race.py new engine/target/release/electromagnet
+          python3 .github/speed/race.py old node old/server/index.js
+          python3 .github/speed/race.py new engine/target/release/electromagnet

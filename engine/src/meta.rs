@@ -32,6 +32,8 @@ pub struct Meta {
     pub hash: String,
     pub name: String,
     pub files: Vec<File>,
+    /// Only to be shared through its own tracker.
+    pub private: bool,
     pub length: u64,
     pub piece_length: u32,
     pub pieces: Vec<u8>,
@@ -115,6 +117,7 @@ impl Meta {
             hash,
             name,
             files: files(&valid),
+            private: valid.info().private,
             length,
             piece_length,
             pieces: valid.info().pieces.as_ref().to_vec(),

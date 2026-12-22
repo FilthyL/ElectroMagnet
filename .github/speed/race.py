@@ -1,0 +1,75 @@
+"""Downloads a few legal, popular torrents with one engine and prints how fast it went.
+   race.py NAME COMMAND...   (the engine's settings come from the environment)"""
+import http.cookiejar, json, os, re, subprocess, sys, tempfile, time, urllib.request
+
+NAME, COMMAND = sys.argv[1], sys.argv[2:]
+SECONDS = 45
+
+
+def fetch(url):
+    return urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'curl/8'}), timeout=30).read()
+
+
+def newest(page, pattern):
+    return re.findall(pattern, fetch(page).decode())[-1]
+
+
+debian = 'https://cdimage.debian.org/debian-cd/current/amd64/bt-dvd/'
+ubuntu = 'https://releases.ubuntu.com/24.04/'
+torrents = {
+    'Debian (people)': lambda: fetch(debian + newest(debian, r'href="(debian-[\d.]+-amd64-DVD-1\.iso\.torrent)"')),
+    'Ubuntu (people)': lambda: fetch(ubuntu + newest(ubuntu, r'href="(ubuntu-[\d.]+-desktop-amd64\.iso\.torrent)"')),
+    'Archive film (web)': lambda: fetch('https://archive.org/download/Nosferatu_1922/Nosferatu_1922_archive.torrent'),
+    'Sintel (magnet)': lambda: 'magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10&dn=Sintel&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337',
+    'Big Buck Bunny (bare magnet)': lambda: 'magnet:?xt=urn:btih:dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c',
+}
+
+for label, get in torrents.items():
+    try:
+        what = get()
+    except Exception as e:
+        print(f'{NAME:5} {label:30} no torrent: {e}')
+        continue
+    with tempfile.TemporaryDirectory() as folder:
+        env = {**os.environ, 'DATA_DIR': f'{folder}/data', 'DOWNLOAD_DIR': f'{folder}/files', 'PORT': '8899', 'HOST': '127.0.0.1'}
+        log = open(f'{folder}/log', 'w+')
+        engine = subprocess.Popen(COMMAND, env=env, stdout=log, stderr=log)
+        try:
+            web = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+
+            def api(path, body=None, kind='application/json'):
+                data = json.dumps(body).encode() if isinstance(body, dict) else body
+                headers = {'X-Electromagnet': '1', 'Origin': 'http://127.0.0.1:8899', 'Content-Type': kind}
+                return json.loads(web.open(urllib.request.Request('http://127.0.0.1:8899/api/' + path, data, headers), timeout=30).read())
+
+            for _ in range(100):
+                try:
+                    api('login', {'secret': json.load(open(f'{folder}/data/secret.json'))['token']})
+                    break
+                except (OSError, ValueError, KeyError):
+                    time.sleep(.1)
+            begin = time.time()
+            api('torrents', {'magnet': what}) if isinstance(what, str) else api('torrents', what, 'application/x-bittorrent')
+            first = done = None
+            at, top = {}, 0
+            while time.time() - begin < SECONDS:
+                t = api('torrents')['torrents'][0]
+                now, have = time.time() - begin, t['downloaded']
+                first = first or (have and now)
+                top = max(top, t['downloadSpeed'])
+                for mark in (10, 20, 45):
+                    if now >= mark - .6:
+                        at.setdefault(mark, have)
+                if t['progress'] >= 1:
+                    done = now
+                    break
+                time.sleep(.5)
+            mb = lambda n: f'{n / 1e6:.0f} MB'
+            print(f"{NAME:5} {label:30} first data {first and round(first, 1)} s, after 10 s {mb(at.get(10, have))}, 20 s {mb(at.get(20, have))}, "
+                  f"end {mb(have)}, top {top / 1e6:.0f} MB/s, {t['peers']} peers, {t['status']}" + (f', finished in {done:.1f} s' if done else ''), flush=True)
+        except Exception as e:
+            log.seek(0)
+            print(f'{NAME:5} {label:30} failed: {e}\n{log.read()[-800:]}')
+        finally:
+            engine.kill()
+            engine.wait()

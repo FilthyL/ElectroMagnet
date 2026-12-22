@@ -1,12 +1,14 @@
 //! Web seeds: ordinary web servers that hold a torrent's files. The Internet
 //! Archive relies on them. The torrent library doesn't know about them, so this
-//! acts as a peer on this device that has everything, and fetches each piece
-//! from the web when the library asks for it.
+//! acts as a few peers on this device that have everything, and fetches each
+//! piece from the web when the library asks for it. The library only asks each
+//! peer for so much at a time, so it takes several to use a fast connection.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -23,13 +25,15 @@ use crate::text::{is_public_web, url_encode};
 
 const MAX_BLOCK: u32 = 128 * 1024;
 const MAX_MESSAGE: u32 = 256 * 1024;
-const MEMORY: u32 = 16 * 1024 * 1024;
+const MEMORY: u32 = 24 * 1024 * 1024; // for pieces on their way
+const MAX_AT_ONCE: u32 = 6; // as many connections as a web browser would open
 const WHOLE_FILE: u64 = 4 * 1024 * 1024;
 /// Shorter than the library's patience, so slow servers don't get us dropped.
 const STILL_HERE: Duration = Duration::from_secs(4);
 
 pub struct WebSeeds {
-    pub address: SocketAddr,
+    pub addresses: Vec<SocketAddr>,
+    open: Arc<AtomicUsize>,
     task: AbortHandle,
 }
 
@@ -51,26 +55,37 @@ struct Source {
 
 impl WebSeeds {
     pub async fn start(http: Arc<Http>, meta: Arc<Meta>) -> io::Result<Self> {
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
-        let address = listener.local_addr()?;
-        let at_once = (MEMORY / meta.piece_length).clamp(1, 4) as usize;
+        let at_once = (MEMORY / meta.piece_length).clamp(1, MAX_AT_ONCE) as usize;
         let source = Arc::new(Source { http, meta, found: Default::default(), missing: Default::default(), room: Semaphore::new(at_once) });
-        let task = tokio::spawn(async move {
-            let mut open = JoinSet::new();
-            loop {
-                tokio::select! {
-                    Ok((stream, _)) = listener.accept(), if open.len() < 4 => { open.spawn(serve(source.clone(), stream)); }
-                    Some(_) = open.join_next() => {}
+        let open = Arc::new(AtomicUsize::new(0));
+        let mut addresses = Vec::new();
+        let mut peers = JoinSet::new();
+        for _ in 0..at_once {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
+            addresses.push(listener.local_addr()?);
+            let (source, open) = (source.clone(), open.clone());
+            peers.spawn(async move {
+                // One visitor at a time: the library. Anyone else on this device has to know the torrent.
+                while let Ok((stream, _)) = listener.accept().await {
+                    open.fetch_add(1, Ordering::Relaxed);
+                    let _ = serve(&source, stream).await;
+                    open.fetch_sub(1, Ordering::Relaxed);
                 }
-            }
-        });
-        Ok(Self { address, task: task.abort_handle() })
+            });
+        }
+        let task = tokio::spawn(async move { while peers.join_next().await.is_some() {} });
+        Ok(Self { addresses, open, task: task.abort_handle() })
+    }
+
+    /// How many of the connected peers are really these, beyond the one they should count as.
+    pub fn extra(&self) -> usize {
+        self.open.load(Ordering::Relaxed).saturating_sub(1)
     }
 }
 
 type Block = (u32, u32); // where in the piece, and how long
 
-async fn serve(source: Arc<Source>, stream: TcpStream) -> io::Result<()> {
+async fn serve(source: &Arc<Source>, stream: TcpStream) -> io::Result<()> {
     let meta = &source.meta;
     let _ = stream.set_nodelay(true);
     let (mut read, mut write) = stream.into_split();
@@ -123,7 +138,7 @@ async fn serve(source: Arc<Source>, stream: TcpStream) -> io::Result<()> {
                     send(&mut write, piece, block, &bytes).await?;
                 }
                 ready.push_back((piece, bytes));
-                if ready.len() > 2 { ready.pop_front(); }
+                if ready.len() > 1 { ready.pop_front(); }
             }
             _ = tick.tick() => write.write_all(&[0; 4]).await?,
         }
