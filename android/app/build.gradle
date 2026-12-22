@@ -17,25 +17,25 @@ def abis = (findProperty('abi') ?: 'arm64-v8a,armeabi-v7a').toString().split(','
 def rustTargets = ['arm64-v8a': 'aarch64-linux-android', 'armeabi-v7a': 'armv7-linux-androideabi', 'x86_64': 'x86_64-linux-android']
 def engineLibs = layout.buildDirectory.dir('engine-libs')
 
-def buildEngine = tasks.register('buildEngine') {
-    dependsOn abis.collect { abi ->
-        def target = rustTargets[abi]
-        tasks.register("buildEngine-$abi", Exec) {
-            def tools = "${android.ndkDirectory}/toolchains/llvm/prebuilt/${System.getProperty('os.name').startsWith('Mac') ? 'darwin' : 'linux'}-x86_64/bin"
-            def clang = "$tools/${target.replace('armv7-', 'armv7a-')}${android.defaultConfig.minSdk}-clang"
-            def name = target.replace('-', '_')
-            def out = "${rootProject.file('../engine')}/target"
-            environment 'CARGO_TARGET_DIR', out
-            environment "CC_$name", clang
-            environment "CXX_$name", "$clang++"
-            environment "AR_$name", "$tools/llvm-ar"
-            environment "CARGO_TARGET_${name.toUpperCase()}_LINKER", clang
-            environment "CARGO_TARGET_${name.toUpperCase()}_RUSTFLAGS", '-Clink-arg=-Wl,-z,max-page-size=16384' // newer phones need this
-            workingDir rootProject.file('../engine')
-            commandLine 'cargo', 'rustc', '--release', '--locked', '--lib', '--crate-type', 'cdylib', '--target', target
-            doLast {
-                copy { from "$out/$target/release/libelectromagnet.so"; into engineLibs.get().dir(abi) }
-            }
+def buildEngines = abis.collect { abi ->
+    def target = rustTargets[abi]
+    tasks.register("buildEngine-$abi", Exec) {
+        def system = System.getProperty('os.name').startsWith('Mac') ? 'darwin' : 'linux'
+        def tools = "${android.ndkDirectory}/toolchains/llvm/prebuilt/$system-x86_64/bin"
+        def clang = "$tools/${target.replace('armv7-', 'armv7a-')}${android.defaultConfig.minSdk}-clang"
+        def name = target.replace('-', '_')
+        def out = "${rootProject.file('../engine')}/target"
+        environment 'CARGO_TARGET_DIR', out
+        environment "CC_$name", clang
+        environment "CXX_$name", "$clang++"
+        environment "AR_$name", "$tools/llvm-ar"
+        environment "CARGO_TARGET_${name.toUpperCase()}_LINKER", clang
+        // Memory pages of 16 KB, which newer phones use, and compact address tables.
+        environment "CARGO_TARGET_${name.toUpperCase()}_RUSTFLAGS", '-Clink-arg=-Wl,-z,max-page-size=16384,--pack-dyn-relocs=android+relr,--use-android-relr-tags'
+        workingDir rootProject.file('../engine')
+        commandLine 'cargo', 'rustc', '--release', '--locked', '--lib', '--crate-type', 'cdylib', '--target', target
+        doLast {
+            copy { from "$out/$target/release/libelectromagnet.so"; into engineLibs.get().dir(abi) }
         }
     }
 }
@@ -89,4 +89,4 @@ dependencies {
     testImplementation 'org.robolectric:robolectric:4.15.1'
 }
 
-tasks.configureEach { if (name ==~ /merge.*JniLibFolders/) dependsOn buildEngine }
+tasks.configureEach { if (name ==~ /merge.*JniLibFolders/) dependsOn buildEngines }
