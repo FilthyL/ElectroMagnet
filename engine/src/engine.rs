@@ -62,6 +62,22 @@ const KINDS: [(&str, &[&str]); 6] = [
     ("disc", &["iso", "img", "dmg"]),
 ];
 
+impl Config {
+    fn is_offline(&self) -> bool {
+        #[cfg(feature = "testing")]
+        return self.offline;
+        #[cfg(not(feature = "testing"))]
+        false
+    }
+
+    fn friends(&self) -> Vec<SocketAddr> {
+        #[cfg(feature = "testing")]
+        return self.peers.clone();
+        #[cfg(not(feature = "testing"))]
+        Vec::new()
+    }
+}
+
 /// The folder new torrents go to, if one was chosen.
 #[derive(Debug, Clone, Default, PartialEq)]
 struct Choice {
@@ -76,11 +92,13 @@ pub struct Config {
     pub picker: Option<Arc<dyn Picker>>,
     pub downloads: PathBuf,
     pub data: PathBuf,
-    /// No finding of other people at all. Only used by tests.
+    /// No finding of other people at all.
+    #[cfg(feature = "testing")]
     pub offline: bool,
     /// Ask the router to let others connect.
     pub open_port: bool,
-    /// People to connect to for every torrent. Only used by tests.
+    /// People to connect to for every torrent.
+    #[cfg(feature = "testing")]
     pub peers: Vec<SocketAddr>,
 }
 
@@ -453,7 +471,7 @@ impl Engine {
         let (engine, hash) = (self.clone(), hash.to_owned());
         tokio::spawn(async move {
             if let Err(e) = engine.clone().bring_up(&hash, id).await {
-                crate::log(&format!("{hash}: {e:#}"));
+                crate::log(&format!("a torrent had a problem: {e:#}"));
                 engine.with_run(&hash, id, |entry| {
                     entry.error = Some(friendly(&format!("{e:?}")));
                     entry.run = None;
@@ -472,7 +490,7 @@ impl Engine {
     }
 
     async fn bring_up(self: Arc<Self>, hash: &str, id: u64) -> anyhow::Result<()> {
-        let mut peers = self.config.peers.clone();
+        let mut peers = self.config.friends();
         let Some((known, magnet)) = self.with_run(hash, id, |e| (e.meta.clone(), e.magnet.clone())) else { return Ok(()) };
         let meta = match known {
             Some(meta) => meta,
@@ -509,7 +527,7 @@ impl Engine {
                 meta
             }
         };
-        let seeds = match meta.web_seeds.is_empty() || self.config.offline {
+        let seeds = match meta.web_seeds.is_empty() || self.config.is_offline() {
             true => None,
             false => Some(WebSeeds::start(self.http.clone(), meta.clone()).await?),
         };
@@ -604,7 +622,7 @@ impl Engine {
         let mut wait = 5;
         loop {
             // Nothing is written yet: the list of files is only read, and then checked here.
-            let peers = Some(self.config.peers.clone()).filter(|p| !p.is_empty());
+            let peers = Some(self.config.friends()).filter(|p| !p.is_empty());
             let options = AddTorrentOptions { list_only: true, initial_peers: peers, ..Default::default() };
             match self.session.add_torrent(AddTorrent::from_url(&link), Some(options)).await {
                 Ok(AddTorrentResponse::ListOnly(found)) => {
@@ -618,7 +636,7 @@ impl Engine {
                 }
                 Ok(_) => {}
                 Err(e) if is_escape(&e) => return Err(InputError::new(400, BLOCKED)),
-                Err(e) => crate::log(&format!("{}: not found yet: {e:#}", magnet.hash)),
+                Err(e) => crate::log(&format!("a link was not found yet: {e:#}")),
             }
             tokio::time::sleep(Duration::from_secs(wait)).await;
             wait = (wait * 2).min(120);
@@ -665,7 +683,7 @@ impl Engine {
         match running {
             Some(Some(handle)) if handle.is_paused() && !self.change(hash, |e| e.rests())? => {
                 if let Err(e) = self.session.unpause(&handle).await {
-                    crate::log(&format!("{hash}: {e:#}"));
+                    crate::log(&format!("a torrent had a problem: {e:#}"));
                 }
             }
             _ => {}
@@ -698,7 +716,7 @@ impl Engine {
         if let Some((handle, count)) = handle {
             let only: HashSet<_> = self.change(hash, |e| (0..count).filter(|i| e.wants(*i)).collect())?;
             if let Err(e) = self.session.update_only_files(&handle, &only).await {
-                crate::log(&format!("{hash}: {e:#}"));
+                crate::log(&format!("a torrent had a problem: {e:#}"));
                 return Err(InputError::new(409, "It is still being checked. Try again in a moment."));
             }
         }
@@ -826,7 +844,7 @@ impl Engine {
                 self.session.unpause(&handle).await
             };
             if let Err(e) = again.await {
-                crate::log(&format!("{hash}: {e:#}"));
+                crate::log(&format!("a torrent had a problem: {e:#}"));
             }
         }
         self.change(hash, Entry::summary)
@@ -907,7 +925,7 @@ impl Engine {
                 match moved {
                     Ok(()) => {}
                     Err(e) => {
-                        crate::log(&format!("{hash_too}: could not move: {e:#}"));
+                        crate::log(&format!("could not move a torrent: {e:#}"));
                         entry.error = Some(format!("Not moved. {}", friendly(&format!("{e:?}"))));
                     }
                 }
@@ -1101,7 +1119,6 @@ impl Engine {
         let mut all = json!({
             "downloadLimit": state.download_limit, "uploadLimit": state.upload_limit, "downloadDir": folder, "ownFolder": !normal,
             "allPaused": state.all_paused, "totalDown": state.total_down, "totalUp": state.total_up,
-            "minuteNow": rules::minute_now(),
         });
         if let (Some(all), Value::Object(rules)) = (all.as_object_mut(), state.rules.to_json()) {
             all.extend(rules);
@@ -1268,7 +1285,7 @@ impl Engine {
                 let stats = handle.stats();
                 match stats.state {
                     TorrentStatsState::Error => {
-                        crate::log(&format!("{}: {}", entry.hash, stats.error.as_deref().unwrap_or("stopped")));
+                        crate::log(&format!("a torrent stopped: {}", stats.error.as_deref().unwrap_or("unknown")));
                         entry.error = Some(friendly(stats.error.as_deref().unwrap_or("")));
                         entry.run = None;
                         failed.push(handle);
@@ -1467,15 +1484,15 @@ async fn open_session(config: &Config, places: &Places, ipv4_only: bool) -> anyh
     // in full at every start. Its own list isn't used: ours decides what runs.
     let _ = fs::remove_file(resume.join("session.json"));
     let options = SessionOptions {
-        dht: (!config.offline).then(|| DhtSessionConfig {
+        dht: (!config.is_offline()).then(|| DhtSessionConfig {
             persistence: Some(DhtPersistenceConfig { config_filename: Some(config.data.join("dht.json")), ..Default::default() }),
             ..Default::default()
         }),
-        disable_trackers: config.offline,
-        disable_local_service_discovery: config.offline,
+        disable_trackers: config.is_offline(),
+        disable_local_service_discovery: config.is_offline(),
         fastresume: true,
         persistence: Some(SessionPersistenceConfig::Json { folder: Some(resume) }),
-        listen: (!config.offline).then(|| ListenerOptions { enable_upnp_port_forwarding: config.open_port, ipv4_only, ..Default::default() }),
+        listen: (!config.is_offline()).then(|| ListenerOptions { enable_upnp_port_forwarding: config.open_port, ipv4_only, ..Default::default() }),
         // Many addresses on the list are gone by now; don't wait long for those.
         connect: Some(ConnectionOptions {
             peer_opts: Some(PeerConnectionOptions { connect_timeout: Some(Duration::from_secs(5)), ..Default::default() }),

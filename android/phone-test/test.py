@@ -267,10 +267,15 @@ def main():
     # Only whole pieces count, and those on their way begin again.
     keeps_going('killed by Android, then restarted by itself', 45)
 
+    # The slower hours follow the phone's own clock: now is within them, an hour ago isn't.
     hours, minutes = map(int, shell('date +%H:%M').split(':'))
-    late = (hours * 60 + minutes - api('settings')['minuteNow']) % 1440
-    assert late in (0, 1, 1439), f'the engine uses another time zone: {late} minutes off'
-    passed("it uses the phone's time for the night limits")
+    now = hours * 60 + minutes
+    api('settings', {'night': True, 'nightFrom': (now - 5) % 1440, 'nightTo': (now + 60) % 1440, 'nightDown': 30_000})
+    wait('it is slower at night', lambda: state()['downloadSpeed'] < 60_000, 60)
+    api('settings', {'nightFrom': (now - 120) % 1440, 'nightTo': (now - 60) % 1440})
+    wait('and fast again later', lambda: state()['downloadSpeed'] > 90_000, 90)
+    api('settings', {'night': False})
+    passed("other limits at night, by the phone's clock")
 
     adb('reboot')
     time.sleep(10)

@@ -52,6 +52,7 @@ async fn main() -> anyhow::Result<()> {
     let folder = |name, usual: &str| std::path::absolute(setting(name).unwrap_or_else(|| usual.to_owned()));
     let hosts = setting("ALLOWED_HOSTS").unwrap_or_default();
     let app = App::start(Config {
+        #[cfg(feature = "testing")]
         offline: yes("ELECTROMAGNET_OFFLINE"),
         open_port: yes("NAT_TRAVERSAL"),
         trust_proxy: yes("TRUST_PROXY"),

@@ -647,6 +647,7 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "chrono",
+ "electromagnet",
  "futures",
  "http-body-util",
  "hyper",

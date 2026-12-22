@@ -33,4 +33,4 @@ Torrents download on the phone itself, with no computer needed.
 
 **To install:** download `electromagnet.apk` below on your phone and open it. Android 11 or newer is best. If an earlier version refuses to update, uninstall it first. On Android 11 or newer your downloaded files stay.
 
-This is an early test version. ElectroMagnet is open source under the MIT licence.
+ElectroMagnet is open source under the MIT licence.

@@ -84,8 +84,10 @@ pub struct Config {
     pub downloads: PathBuf,
     /// See `engine::Config::picker`.
     pub picker: Option<Arc<dyn Picker>>,
+    #[cfg(feature = "testing")]
     pub offline: bool,
     pub open_port: bool,
+    #[cfg(feature = "testing")]
     pub peers: Vec<std::net::SocketAddr>,
     pub extra_hosts: HashSet<String>,
     pub trust_proxy: bool,
@@ -98,8 +100,10 @@ impl Config {
             data,
             downloads,
             picker: None,
+            #[cfg(feature = "testing")]
             offline: false,
             open_port: false,
+            #[cfg(feature = "testing")]
             peers: Vec::new(),
             extra_hosts: HashSet::new(),
             trust_proxy: false,
@@ -202,8 +206,16 @@ fn text<'a>(map: &'a Map<String, Value>, key: &str) -> &'a str {
 impl App {
     pub async fn start(config: Config) -> anyhow::Result<Arc<Self>> {
         let auth = Auth::open(&config.data)?;
-        let settings =
-            engine::Config { picker: config.picker, downloads: config.downloads, data: config.data.clone(), offline: config.offline, open_port: config.open_port, peers: config.peers };
+        let settings = engine::Config {
+            picker: config.picker,
+            downloads: config.downloads,
+            data: config.data.clone(),
+            open_port: config.open_port,
+            #[cfg(feature = "testing")]
+            offline: config.offline,
+            #[cfg(feature = "testing")]
+            peers: config.peers,
+        };
         let assets = ASSETS.iter().map(|(path, kind, body)| {
             let tag = URL_SAFE_NO_PAD.encode(aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, body));
             (*path, Asset { kind, body, tag: format!("\"{tag}\"") })
