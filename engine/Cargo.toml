@@ -57,11 +57,44 @@ librqbit-bencode = "=9.1.0"
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
 tempfile = "3"
 
+# Small, except for the parts every downloaded byte passes through. Making those
+# small as well saves little and takes about twice the processor time.
 [profile.release]
-opt-level = 3
+opt-level = "z"
 lto = "fat"
 codegen-units = 1
 strip = true
+
+[profile.release.package.librqbit]
+opt-level = 3
+[profile.release.package.librqbit-buffers]
+opt-level = 3
+[profile.release.package.librqbit-clone-to-owned]
+opt-level = 3
+[profile.release.package.librqbit-core]
+opt-level = 3
+[profile.release.package.librqbit-peer-protocol]
+opt-level = 3
+[profile.release.package.librqbit-sha1-wrapper]
+opt-level = 3
+[profile.release.package.bitvec]
+opt-level = 3
+[profile.release.package.bytes]
+opt-level = 3
+[profile.release.package.hashbrown]
+opt-level = 3
+[profile.release.package.memchr]
+opt-level = 3
+[profile.release.package.mio]
+opt-level = 3
+[profile.release.package.parking_lot]
+opt-level = 3
+[profile.release.package.parking_lot_core]
+opt-level = 3
+[profile.release.package.tokio]
+opt-level = 3
+[profile.release.package.tokio-util]
+opt-level = 3
 
 # Hashing and networking are too slow to test without optimising the libraries.
 [profile.dev.package."*"]

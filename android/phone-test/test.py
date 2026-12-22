@@ -61,7 +61,7 @@ def connect():
     for port in (8787, 4240):
         adb('forward', f'tcp:{port + 10000}', f'tcp:{port}')
     web = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-    api('login', {'secret': json.loads(shell(f'cat {DATA}/secret.json'))['token']})
+    api('login', {'secret': json.loads(shell(f'cat {DATA}/secret.json', ok=False))['token']})
 
 
 def api(path, body=None, method=None, kind='application/json'):

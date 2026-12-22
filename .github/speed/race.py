@@ -10,6 +10,18 @@ def fetch(url):
     return urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'curl/8'}), timeout=30).read()
 
 
+def archive(*names):
+    """The Internet Archive is sometimes too busy for one item or another."""
+    for attempt in range(6):
+        name = names[attempt % len(names)]
+        try:
+            return fetch(f'https://archive.org/download/{name}/{name}_archive.torrent')
+        except OSError as e:
+            print(f'      ({name}: {e})')
+            time.sleep(10)
+    raise OSError('the Internet Archive is too busy')
+
+
 def newest(page, pattern):
     return re.findall(pattern, fetch(page).decode())[-1]
 
@@ -19,7 +31,7 @@ ubuntu = 'https://releases.ubuntu.com/24.04/'
 torrents = {
     'Debian (people)': lambda: fetch(debian + newest(debian, r'href="(debian-[\d.]+-amd64-DVD-1\.iso\.torrent)"')),
     'Ubuntu (people)': lambda: fetch(ubuntu + newest(ubuntu, r'href="(ubuntu-[\d.]+-desktop-amd64\.iso\.torrent)"')),
-    'Archive film (web)': lambda: fetch('https://archive.org/download/Nosferatu_1922/Nosferatu_1922_archive.torrent'),
+    'Archive film (web)': lambda: archive('BigBuckBunny_124', 'night_of_the_living_dead', 'Nosferatu_1922'),
     'Sintel (magnet)': lambda: 'magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10&dn=Sintel&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337',
     'Big Buck Bunny (bare magnet)': lambda: 'magnet:?xt=urn:btih:dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c',
 }
