@@ -1,0 +1,268 @@
+//! Web seeds: ordinary web servers that hold a torrent's files. The Internet
+//! Archive relies on them. The torrent library doesn't know about them, so this
+//! acts as a peer on this device that has everything, and fetches each piece
+//! from the web when the library asks for it.
+
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::io;
+use std::net::{Ipv4Addr, SocketAddr};
+use std::sync::Arc;
+use std::time::Duration;
+
+use bytes::Bytes;
+use parking_lot::Mutex;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::{Semaphore, mpsc};
+use tokio::task::{AbortHandle, JoinSet};
+use url::Url;
+
+use crate::http::{Ask, Failure, Http};
+use crate::meta::{File, Meta};
+use crate::text::{is_public_web, url_encode};
+
+const MAX_BLOCK: u32 = 128 * 1024;
+const MAX_MESSAGE: u32 = 256 * 1024;
+const MEMORY: u32 = 16 * 1024 * 1024;
+const WHOLE_FILE: u64 = 4 * 1024 * 1024;
+/// Shorter than the library's patience, so slow servers don't get us dropped.
+const STILL_HERE: Duration = Duration::from_secs(4);
+
+pub struct WebSeeds {
+    pub address: SocketAddr,
+    task: AbortHandle,
+}
+
+impl Drop for WebSeeds {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+struct Source {
+    http: Arc<Http>,
+    meta: Arc<Meta>,
+    /// Where each file was finally found, to skip the redirect next time.
+    found: Mutex<HashMap<(usize, usize), Url>>,
+    /// Pieces the servers have wrong or not at all. Those are left to other peers.
+    missing: Mutex<HashSet<u32>>,
+    room: Semaphore,
+}
+
+impl WebSeeds {
+    pub async fn start(http: Arc<Http>, meta: Arc<Meta>) -> io::Result<Self> {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
+        let address = listener.local_addr()?;
+        let at_once = (MEMORY / meta.piece_length).clamp(1, 4) as usize;
+        let source = Arc::new(Source { http, meta, found: Default::default(), missing: Default::default(), room: Semaphore::new(at_once) });
+        let task = tokio::spawn(async move {
+            let mut open = JoinSet::new();
+            loop {
+                tokio::select! {
+                    Ok((stream, _)) = listener.accept(), if open.len() < 4 => { open.spawn(serve(source.clone(), stream)); }
+                    Some(_) = open.join_next() => {}
+                }
+            }
+        });
+        Ok(Self { address, task: task.abort_handle() })
+    }
+}
+
+type Block = (u32, u32); // where in the piece, and how long
+
+async fn serve(source: Arc<Source>, stream: TcpStream) -> io::Result<()> {
+    let meta = &source.meta;
+    let _ = stream.set_nodelay(true);
+    let (mut read, mut write) = stream.into_split();
+    let mut hello = [0; 68];
+    tokio::time::timeout(Duration::from_secs(10), read.read_exact(&mut hello)).await??;
+    if &hello[..20] != b"\x13BitTorrent protocol" || crate::text::hex(&hello[28..48]) != meta.hash {
+        return Ok(());
+    }
+    hello[20..28].fill(0); // no extensions
+    hello[48..].copy_from_slice(b"-EM1000-web-seed-000");
+    write.write_all(&hello).await?;
+
+    let count = meta.piece_count();
+    let mut have = vec![0u8; count.div_ceil(8) as usize];
+    {
+        let missing = source.missing.lock();
+        for piece in (0..count).filter(|p| !missing.contains(p)) {
+            have[piece as usize / 8] |= 0x80 >> (piece % 8);
+        }
+    }
+    message(&mut write, 5, &[&have]).await?;
+    message(&mut write, 1, &[]).await?; // "you may ask"
+
+    let (tx, mut asked) = mpsc::channel(256);
+    let limits = meta.clone();
+    let mut tasks = JoinSet::new();
+    tasks.spawn(async move { while let Ok(Some(want)) = request(&mut read, &limits).await && tx.send(want).await.is_ok() {} });
+
+    let mut waiting: HashMap<u32, Vec<Block>> = HashMap::new();
+    let mut ready: VecDeque<(u32, Bytes)> = VecDeque::new();
+    let mut fetching = JoinSet::new();
+    let mut tick = tokio::time::interval(STILL_HERE);
+    loop {
+        tokio::select! {
+            want = asked.recv() => {
+                let Some((piece, block)) = want else { return Ok(()) };
+                if let Some((_, bytes)) = ready.iter().find(|(p, _)| *p == piece) {
+                    send(&mut write, piece, block, bytes).await?;
+                } else {
+                    waiting.entry(piece).or_insert_with(|| {
+                        let source = source.clone();
+                        fetching.spawn(async move { (piece, source.piece(piece).await) });
+                        Vec::new()
+                    }).push(block);
+                }
+            }
+            Some(done) = fetching.join_next() => {
+                let Ok((piece, Some(bytes))) = done else { return Ok(()) }; // start over without that piece
+                for block in waiting.remove(&piece).unwrap_or_default() {
+                    send(&mut write, piece, block, &bytes).await?;
+                }
+                ready.push_back((piece, bytes));
+                if ready.len() > 2 { ready.pop_front(); }
+            }
+            _ = tick.tick() => write.write_all(&[0; 4]).await?,
+        }
+    }
+}
+
+async fn message(to: &mut (impl AsyncWriteExt + Unpin), kind: u8, parts: &[&[u8]]) -> io::Result<()> {
+    let length = 1 + parts.iter().map(|p| p.len()).sum::<usize>();
+    let mut out = Vec::with_capacity(4 + length);
+    out.extend((length as u32).to_be_bytes());
+    out.push(kind);
+    parts.iter().for_each(|p| out.extend_from_slice(p));
+    to.write_all(&out).await
+}
+
+async fn send(to: &mut (impl AsyncWriteExt + Unpin), piece: u32, (from, length): Block, bytes: &[u8]) -> io::Result<()> {
+    let Some(block) = bytes.get(from as usize..(from + length) as usize) else { return Ok(()) };
+    message(to, 7, &[&piece.to_be_bytes(), &from.to_be_bytes(), block]).await
+}
+
+/// The next block the library wants. Other messages don't matter here.
+async fn request(from: &mut (impl AsyncReadExt + Unpin), meta: &Meta) -> io::Result<Option<(u32, Block)>> {
+    loop {
+        let length = from.read_u32().await?;
+        if length == 0 {
+            continue;
+        }
+        if length > MAX_MESSAGE {
+            return Ok(None);
+        }
+        let mut body = vec![0; length as usize];
+        from.read_exact(&mut body).await?;
+        if body[0] != 6 {
+            continue;
+        }
+        let number = |at: usize| body.get(at..at + 4).map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]));
+        let (Some(piece), Some(start), Some(size)) = (number(1), number(5), number(9)) else { return Ok(None) };
+        let fits = piece < meta.piece_count() && size <= MAX_BLOCK && start.checked_add(size).is_some_and(|end| end <= meta.piece_length);
+        if !fits {
+            return Ok(None);
+        }
+        return Ok(Some((piece, (start, size))));
+    }
+}
+
+/// Which parts of which files make up a stretch of the torrent.
+fn parts(files: &[File], from: u64, to: u64) -> Vec<(usize, u64, u64)> {
+    let mut start = 0;
+    let mut found = Vec::new();
+    for (index, file) in files.iter().enumerate() {
+        let end = start + file.length;
+        if start.max(from) < end.min(to) {
+            found.push((index, start.max(from) - start, end.min(to) - start));
+        }
+        start = end;
+        if start >= to {
+            break;
+        }
+    }
+    found
+}
+
+impl Source {
+    async fn piece(&self, piece: u32) -> Option<Bytes> {
+        let _room = self.room.acquire().await.ok()?;
+        for wait in [1, 5, 15, 30] {
+            let mut gone = 0;
+            for seed in 0..self.meta.web_seeds.len() {
+                match self.piece_from(seed, piece).await {
+                    Ok(bytes) if self.meta.piece_is_right(piece, &bytes) => return Some(bytes.into()),
+                    Ok(_) | Err(Failure::Status(401 | 403 | 404 | 410)) | Err(Failure::Refused(_)) => gone += 1,
+                    Err(_) => {}
+                }
+            }
+            if gone == self.meta.web_seeds.len() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_secs(wait)).await;
+        }
+        self.missing.lock().insert(piece);
+        None
+    }
+
+    async fn piece_from(&self, seed: usize, piece: u32) -> Result<Vec<u8>, Failure> {
+        let from = u64::from(piece) * u64::from(self.meta.piece_length);
+        let to = (from + u64::from(self.meta.piece_length)).min(self.meta.length);
+        let mut out = Vec::with_capacity((to - from) as usize);
+        for (index, start, end) in parts(&self.meta.files, from, to) {
+            let file = &self.meta.files[index];
+            if file.padding {
+                out.resize(out.len() + (end - start) as usize, 0);
+                continue;
+            }
+            let known = self.found.lock().get(&(seed, index)).cloned();
+            let url = known.or_else(|| address(&self.meta, seed, file)).ok_or(Failure::Status(404))?;
+            let max = if file.length <= WHOLE_FILE { file.length } else { end - start };
+            let ask = Ask { url, allowed: &is_public_web, max_bytes: max as usize, time: Duration::from_secs(90), range: Some((start, end - 1)) };
+            let reply = match self.http.get(ask).await {
+                Ok(reply) => reply,
+                Err(e) => {
+                    self.found.lock().remove(&(seed, index));
+                    return Err(e);
+                }
+            };
+            // A server that ignores ranges sends the whole file.
+            let bytes = if reply.status == 206 { &reply.body[..] } else { reply.body.get(start as usize..end as usize).unwrap_or(&[]) };
+            if bytes.len() as u64 != end - start {
+                return Err(Failure::Network("wrong length".into()));
+            }
+            out.extend_from_slice(bytes);
+            self.found.lock().insert((seed, index), reply.url);
+        }
+        Ok(out)
+    }
+}
+
+/// Where a web seed keeps a file.
+fn address(meta: &Meta, seed: usize, file: &File) -> Option<Url> {
+    let mut address = meta.web_seeds.get(seed)?.clone();
+    if meta.folder.is_none() && !address.ends_with('/') {
+        return Url::parse(&address).ok();
+    }
+    if !address.ends_with('/') {
+        address.push('/');
+    }
+    let path: Vec<_> = meta.folder.iter().chain(&file.original).map(|p| url_encode(p)).collect();
+    Url::parse(&(address + &path.join("/"))).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stretch_is_split_over_the_right_files() {
+        let file = |length| File { name: String::new(), path: String::new(), length, original: vec![], padding: false };
+        let files = [file(10), file(0), file(5), file(100)];
+        assert_eq!(parts(&files, 0, 10), [(0, 0, 10)]);
+        assert_eq!(parts(&files, 8, 20), [(0, 8, 10), (2, 0, 5), (3, 0, 5)]);
+        assert_eq!(parts(&files, 114, 115), [(3, 99, 100)]);
+    }
+}

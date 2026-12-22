@@ -7,20 +7,22 @@
   const $ = sel => document.querySelector(sel)
   const POLL_MS = 1000
 
-  // ---------- icons (static, trusted) ----------
-  // Parts: s = stroked line, f = solid fill
   // True inside the Android app, where the torrent engine runs on the phone itself.
   const onPhone = / ElectromagnetPhone$/.test(navigator.userAgent)
 
+  // ---------- icons (static, trusted) ----------
+  // Parts: s = stroked line, f = solid fill
   const ICONS = {
     settings: [['s', 'M4 8h9M19 8h1M4 16h1M11 16h9'], ['s', 'M16 5.6a2.4 2.4 0 1 1 0 4.8 2.4 2.4 0 0 1 0-4.8zM8 13.6a2.4 2.4 0 1 1 0 4.8 2.4 2.4 0 0 1 0-4.8z']],
     plus: [['s', 'M12 5v14M5 12h14']],
-search: [['s', 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5L20 20']],
+    search: [['s', 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5L20 20']],
     link: [['s', 'M10 14a4 4 0 0 0 5.7 0l3.3-3.3a4 4 0 0 0-5.7-5.7L12 6.3M14 10a4 4 0 0 0-5.7 0L5 13.3a4 4 0 0 0 5.7 5.7l1.3-1.3']],
     out: [['s', 'M14 5h5v5M19 5l-8 8M17 14v3.5A1.5 1.5 0 0 1 15.5 19h-9A1.5 1.5 0 0 1 5 17.5v-9A1.5 1.5 0 0 1 6.5 7H10']],
     check: [['s', 'M5 12.5l4.5 4.5L19 7.5']],
     close: [['s', 'M6.5 6.5l11 11M17.5 6.5l-11 11']],
     chevron: [['s', 'M9 5.5l6.5 6.5L9 18.5']],
+    info: [['s', 'M12 3.5a8.5 8.5 0 1 1 0 17 8.5 8.5 0 0 1 0-17zM12 11v5'], ['f', 'M12 6.9a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 0 1 0-2.4z']],
+    trash: [['s', 'M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.8 12a1 1 0 0 0 1 1h7.4a1 1 0 0 0 1-1l.8-12M10.3 11v5M13.7 11v5']],
     save: [['s', 'M12 4v11M7.5 11l4.5 4.5 4.5-4.5M5 20h14']],
     retry: [['s', 'M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4v4.5H15']],
     pause: [['f', 'M6 4h3.6a.9.9 0 0 1 .9.9v14.2a.9.9 0 0 1-.9.9H6a.9.9 0 0 1-.9-.9V4.9A.9.9 0 0 1 6 4zM14.4 4H18a.9.9 0 0 1 .9.9v14.2a.9.9 0 0 1-.9.9h-3.6a.9.9 0 0 1-.9-.9V4.9a.9.9 0 0 1 .9-.9z']],
@@ -316,7 +318,53 @@ search: [['s', 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5L20 20']
       h('button', { class: 'row-main', type: 'button', onclick: () => openDetail(refs.t) },
         refs.cover, h('span', { class: 'row-text' }, refs.title, refs.sub, refs.strip, refs.note)),
       refs.toggle)
+    onHold(refs.el, () => openMenu(refs.t))
     return refs
+  }
+
+  // Lifting the finger after a hold isn't a tap, wherever it ends up.
+  let afterHold = false
+  for (const type of ['pointerdown', 'keydown']) document.addEventListener(type, () => { afterHold = false }, true)
+  document.addEventListener('click', e => {
+    if (!afterHold || e.detail === 0) return // 0: pressed with the keyboard
+    afterHold = false
+    e.preventDefault()
+    e.stopPropagation()
+  }, true)
+
+  /** Calls `act` when `el` is held, right-clicked, or opened with the keyboard's menu key. */
+  function onHold (el, act) {
+    const HOLD_MS = 420
+    const SLACK = 10 // a finger is never perfectly still
+    let timer = null
+    let from = null
+    const cancel = () => {
+      clearTimeout(timer)
+      timer = null
+      el.classList.remove('is-held')
+    }
+    const open = () => {
+      cancel()
+      if (afterHold) return // Android reports the same hold a second time as a right-click
+      afterHold = true
+      navigator.vibrate?.(12)
+      act()
+    }
+    el.addEventListener('pointerdown', e => {
+      cancel()
+      if (!e.isPrimary || e.button !== 0) return
+      from = [e.clientX, e.clientY]
+      timer = setTimeout(open, HOLD_MS)
+      el.classList.add('is-held')
+    })
+    el.addEventListener('pointermove', e => {
+      if (timer && Math.hypot(e.clientX - from[0], e.clientY - from[1]) > SLACK) cancel()
+    })
+    for (const type of ['pointerup', 'pointercancel', 'pointerleave']) el.addEventListener(type, cancel)
+    el.addEventListener('contextmenu', e => {
+      e.preventDefault()
+      open()
+    })
   }
 
   const swarm = t => t.peers ? `${count(t.seeds, 'seed')}, ${count(t.peers - t.seeds, 'peer')}` : 'no peers'
@@ -888,6 +936,73 @@ search: [['s', 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5L20 20']
     toast(await copyText(detail.magnet) ? 'Magnet link copied' : 'Could not copy on this device', 'ok')
   })
 
+  // ---------- menu of one torrent ----------
+  const menuCover = buildCover()
+  $('#menu-cover').append(menuCover)
+  setButton($('#menu-out'), 'out', 'Open in another app')
+  setButton($('#menu-detail'), 'info', 'Details')
+  setButton($('#menu-copy'), 'link', 'Copy magnet link')
+  setButton($('#menu-remove'), 'close', 'Remove from the list')
+  let menuFor = null
+  let menuDetail = null // what the list doesn't say: the files and the magnet link
+
+  function openMenu (t) {
+    menuFor = t
+    const { title, facts } = parseName(t.name)
+    updateCover(menuCover, t)
+    $('#menu-name').textContent = title
+    const state = t.status === 'seeding' || isReady(t) ? 'Complete' : t.status === 'metadata' ? 'Fetching metadata' : t.status === 'error' ? 'Stopped' : pct(t.progress)
+    $('#menu-meta').textContent = join(state, ...facts, t.length ? bytes(t.length) : null)
+    $('#menu-play').hidden = !(t.status === 'seeding' && ['video', 'audio', 'image'].includes(t.kind))
+    setButton($('#menu-play'), 'play', t.kind === 'image' ? 'View' : 'Play')
+    $('#menu-out').hidden = !(onPhone && t.status === 'seeding')
+    $('#menu-out').href = '#'
+    const toggle = $('#menu-toggle')
+    toggle.hidden = isBlocked(t)
+    if (t.status === 'seeding') setButton(toggle, 'pause', 'Stop seeding')
+    else if (isRunning(t)) setButton(toggle, 'pause', 'Pause')
+    else setButton(toggle, t.status === 'error' ? 'retry' : 'play', t.status === 'error' ? 'Try again' : isReady(t) ? 'Seed again' : 'Resume')
+    armDelete(false)
+    openSheet('sheet-menu')
+    menuDetail = api(`/api/torrents/${t.infoHash}`).catch(() => null)
+    menuDetail.then(d => {
+      if (menuFor !== t) return
+      const file = d && biggest(d.files)
+      if (file) $('#menu-out').href = `electromagnet-file:${encodeURIComponent(file.path)}`
+      else $('#menu-out').hidden = true
+      if (!d || !mainFile(d)) $('#menu-play').hidden = true
+    })
+  }
+  const biggest = files => files.reduce((best, f) => !best || f.length > best.length ? f : best, null)
+
+  // Deleting files can't be undone, so it takes a second tap.
+  let deleteArmed = false
+  function armDelete (armed) {
+    deleteArmed = armed
+    setButton($('#menu-delete'), 'trash', armed ? 'Tap again to delete the files' : 'Remove and delete files')
+  }
+
+  $('#menu-play').addEventListener('click', async () => {
+    const d = await menuDetail
+    const f = d && mainFile(d)
+    closeSheet()
+    if (f) openViewer(f.kind, fileUrl(d, f), f.name)
+  })
+  $('#menu-out').addEventListener('click', () => setTimeout(closeSheet)) // after the link has been followed
+  $('#menu-toggle').addEventListener('click', () => {
+    closeSheet()
+    togglePause(menuFor)
+  })
+  $('#menu-detail').addEventListener('click', () => openDetail(torrents.find(t => t.infoHash === menuFor.infoHash) || menuFor))
+  $('#menu-copy').addEventListener('click', async () => {
+    const d = await menuDetail
+    const copied = d?.magnet && await copyText(d.magnet)
+    closeSheet()
+    toast(copied ? 'Magnet link copied' : 'Could not copy the link', copied ? 'ok' : 'err')
+  })
+  $('#menu-remove').addEventListener('click', () => remove(menuFor, false))
+  $('#menu-delete').addEventListener('click', () => deleteArmed ? remove(menuFor, true) : armDelete(true))
+
   // ---------- remove ----------
   let removeTarget = null
   $('#detail-remove').addEventListener('click', () => {
@@ -896,8 +1011,7 @@ search: [['s', 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5L20 20']
     $('#remove-name').textContent = parseName(detail.name).title
     openSheet('sheet-remove')
   })
-  async function doRemove (deleteFiles) {
-    const t = removeTarget
+  async function remove (t, deleteFiles) {
     if (!t) return
     try {
       await api(`/api/torrents/${t.infoHash}${deleteFiles ? '?deleteFiles=1' : ''}`, { method: 'DELETE' })
@@ -908,8 +1022,8 @@ search: [['s', 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5L20 20']
       if (e.status !== 401) toast(e.message, 'err')
     }
   }
-  $('#remove-keep').addEventListener('click', () => doRemove(false))
-  $('#remove-delete').addEventListener('click', () => doRemove(true))
+  $('#remove-keep').addEventListener('click', () => remove(removeTarget, false))
+  $('#remove-delete').addEventListener('click', () => remove(removeTarget, true))
 
   // ---------- viewer ----------
   function openViewer (kind, url, name) {

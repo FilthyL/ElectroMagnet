@@ -118,6 +118,11 @@ button { background: none; border: 0; cursor: pointer; touch-action: manipulatio
 .row-toggle { width: 44px; height: 52px; margin: 11px -6px 0 0; flex: none; display: grid; place-items: center; }
 .row-toggle span { width: 34px; height: 34px; border-radius: 50%; background: var(--fill); display: grid; place-items: center; font-size: 14px; }
 
+/* holding a torrent opens its menu, so its text can't be selected */
+.row { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.row-main { transition: transform .35s cubic-bezier(.2, .9, .25, 1); transform-origin: 30% 50%; }
+.row.is-held .row-main { transform: scale(.97); opacity: 1; }
+
 /* piece map: one block per part of the torrent, filled as it arrives */
 .strip { display: block; width: 100%; height: 9px; margin: 8px 0 6px; }
 .strip-have { fill: var(--accent); }
@@ -248,6 +253,16 @@ input:focus-visible { outline-width: 2px; outline-offset: 0; }
 .amount input:focus-visible { outline: 0; }
 .amount:focus-within { box-shadow: 0 2px 0 var(--ink); }
 input::placeholder { color: var(--soft); opacity: 1; }
+
+/* menu of one torrent */
+.menu-head { display: flex; align-items: center; gap: 14px; padding: 2px 0 16px; }
+#menu-cover { width: 52px; flex: none; }
+.menu-head .cover { border-radius: 11px; }
+.menu-head h2 { font-size: 19px; font-weight: 700; letter-spacing: -.02em; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.menu-head p { margin-top: 3px; font-variant-numeric: tabular-nums; }
+.menu > * { width: 100%; min-height: 54px; display: flex; align-items: center; gap: 16px; text-align: left; border-top: .5px solid var(--line); color: inherit; text-decoration: none; font-weight: 500; }
+.menu .ic { font-size: 20px; margin: 0 4px; stroke-width: 2; }
+.menu > .danger { color: var(--danger); }
 
 /* detail */
 .detail-head { display: flex; align-items: center; gap: 16px; padding-right: 56px; }
