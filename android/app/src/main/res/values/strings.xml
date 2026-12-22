@@ -17,5 +17,14 @@
     <string name="starting">Picking up your downloads</string>
     <string name="always_on">ElectroMagnet can already run in the background.</string>
     <string name="speed">%s per second</string>
+    <string name="waiting_wifi">Waiting for Wi-Fi</string>
+    <string name="waiting_vpn">Waiting for the VPN</string>
+    <string name="waiting_charging">Waiting for the charger</string>
+    <string name="waiting_battery">Waiting because the battery is low</string>
+    <string name="all_paused">Everything is paused</string>
+    <string name="pause">Pause</string>
+    <string name="resume">Resume</string>
+    <string name="saved">Saved</string>
+    <string name="error_save">That couldn’t be saved.</string>
     <string name="finished">Finished downloading</string>
 </resources>

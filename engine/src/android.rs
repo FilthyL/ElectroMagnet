@@ -1,5 +1,5 @@
-//! The three calls the Android app makes: start, what is going on, and which
-//! folder was chosen. And the two made to it, for files in such a folder.
+//! The calls the Android app makes, and the two that are made to it, for files
+//! in a folder that was chosen with the phone's picker.
 
 use std::ffi::CString;
 use std::fs::File;
@@ -11,7 +11,7 @@ use std::sync::{Arc, OnceLock};
 
 use jni::objects::{GlobalRef, JClass, JString};
 use jni::{JNIEnv, JavaVM};
-use jni::sys::jstring;
+use jni::sys::{jboolean, jstring};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio::runtime::Runtime;
@@ -121,5 +121,24 @@ extern "system" fn Java_app_electromagnet_Engine_choose(mut env: JNIEnv, _: JCla
     let mut text = |text: &JString| env.get_string(text).map(String::from);
     if let (Some((_, app)), Ok(folder), Ok(label)) = (RUNNING.get(), text(&folder), text(&label)) {
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| app.engine.choose_folder(&folder, &label)));
+    }
+}
+
+/// Why nothing may run right now, such as "wifi". Empty if all is well.
+#[unsafe(no_mangle)]
+extern "system" fn Java_app_electromagnet_Engine_hold(mut env: JNIEnv, _: JClass, reason: JString) {
+    let reason = env.get_string(&reason).map(String::from);
+    if let (Some((runtime, app)), Ok(reason)) = (RUNNING.get(), reason) {
+        let _in = runtime.enter();
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| app.engine.hold(&reason)));
+    }
+}
+
+/// The buttons of the notification.
+#[unsafe(no_mangle)]
+extern "system" fn Java_app_electromagnet_Engine_pauseAll(_: JNIEnv, _: JClass, pause: jboolean) {
+    if let Some((runtime, app)) = RUNNING.get() {
+        let _in = runtime.enter();
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| app.engine.pause_all(pause != 0)));
     }
 }

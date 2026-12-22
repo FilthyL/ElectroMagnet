@@ -11,6 +11,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.os.Build;
@@ -29,6 +32,8 @@ public class DownloadService extends Service {
     private static final int ACTIVE = 1;
     private static final long CHECK_MS = 2000;
     private static final long AWAKE_MS = 60_000;
+    private static final String PAUSE = "app.electromagnet.PAUSE";
+    private static final String RESUME = "app.electromagnet.RESUME";
 
     static boolean appVisible;
 
@@ -38,6 +43,19 @@ public class DownloadService extends Service {
     private WifiManager.WifiLock wifi;
     private SharedPreferences prefs;
     private boolean inForeground;
+    private boolean pausedHere;
+    /** Torrents may have to stop the moment Wi-Fi or a VPN goes away. */
+    private final ConnectivityManager.NetworkCallback onNetwork = new ConnectivityManager.NetworkCallback() {
+        @Override
+        public void onCapabilitiesChanged(Network network, NetworkCapabilities now) {
+            checkNow();
+        }
+
+        @Override
+        public void onLost(Network network) {
+            checkNow();
+        }
+    };
 
     @Override
     public void onCreate() {
@@ -52,11 +70,19 @@ public class DownloadService extends Service {
         // Restarted by Android, or by the phone: say so at once, because that is only allowed in the first moments.
         if (wasDownloading(this)) keepGoing(getString(R.string.starting), null);
         Engine.start(this);
+        getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(onNetwork, handler);
         handler.post(this::check);
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int id) {
+        String action = intent == null ? null : intent.getAction();
+        if (PAUSE.equals(action) || RESUME.equals(action)) {
+            pausedHere = PAUSE.equals(action);
+            if (!pausedHere) keepGoing(getString(R.string.starting), null);
+            Engine.pauser.accept(pausedHere);
+            checkNow();
+        }
         return START_STICKY; // comes back by itself if Android needed the memory
     }
 
@@ -76,17 +102,40 @@ public class DownloadService extends Service {
         return lock;
     }
 
+    private void checkNow() {
+        handler.removeCallbacksAndMessages(null);
+        check();
+    }
+
     private void check() {
         JSONObject status = Engine.status();
         if (status != null) {
+            JSONObject rules = status.optJSONObject("rules");
+            String reason = rules == null ? "" : PhoneRules.reason(this, rules);
+            if (!reason.equals(status.optString("held").replace("null", ""))) {
+                Engine.holder.accept(reason);
+                status = Engine.status();
+            }
+        }
+        if (status != null) {
             int downloading = status.optInt("downloading");
-            if (wasDownloading(this) != downloading > 0) prefs.edit().putBoolean("downloading", downloading > 0).apply();
+            int waiting = status.optInt("waiting");
+            boolean busy = downloading > 0 || waiting > 0;
+            if (wasDownloading(this) != busy) prefs.edit().putBoolean("downloading", busy).apply();
             if (downloading > 0) {
                 keepGoing(getResources().getQuantityString(R.plurals.downloading, downloading, downloading),
                         getString(R.string.speed, Formatter.formatShortFileSize(this, status.optLong("speed"))));
                 askToStayOn();
+            } else if (waiting > 0) {
+                // Stays ready to go on, but lets the phone sleep.
+                letSleep();
+                show(waitingFor(status.optString("held")), null, PAUSE);
             } else {
                 rest();
+                // Paused with the button of the notification: leave a way to go on.
+                if (pausedHere && status.optInt("resting") > 0) notifications.notify(ACTIVE, notification(getString(R.string.all_paused), null, RESUME).build());
+                else if (pausedHere) notifications.cancel(ACTIVE);
+                pausedHere = pausedHere && status.optInt("resting") > 0;
             }
             announce(status.optJSONObject("done"));
         }
@@ -116,14 +165,34 @@ public class DownloadService extends Service {
     private void keepGoing(String title, String text) {
         awake.acquire(AWAKE_MS); // renewed by the next check, so it can't be left on
         if (!wifi.isHeld()) wifi.acquire();
-        Notification n = new Notification.Builder(this, "active")
+        show(title, text, PAUSE);
+    }
+
+    private String waitingFor(String reason) {
+        switch (reason) {
+            case "vpn": return getString(R.string.waiting_vpn);
+            case "charging": return getString(R.string.waiting_charging);
+            case "battery": return getString(R.string.waiting_battery);
+            default: return getString(R.string.waiting_wifi);
+        }
+    }
+
+    /** With one button: pause or resume everything. */
+    private Notification.Builder notification(String title, String text, String action) {
+        Intent press = new Intent(this, DownloadService.class).setAction(action);
+        PendingIntent pressed = PendingIntent.getForegroundService(this, 0, press, PendingIntent.FLAG_IMMUTABLE);
+        String label = getString(PAUSE.equals(action) ? R.string.pause : R.string.resume);
+        return new Notification.Builder(this, "active")
                 .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(title)
                 .setContentText(text)
                 .setContentIntent(openApp())
                 .setOnlyAlertOnce(true)
-                .setOngoing(true)
-                .build();
+                .addAction(new Notification.Action.Builder(null, label, pressed).build());
+    }
+
+    private void show(String title, String text, String action) {
+        Notification n = notification(title, text, action).setOngoing(true).build();
         if (inForeground) {
             notifications.notify(ACTIVE, n);
             return;
@@ -172,6 +241,7 @@ public class DownloadService extends Service {
     @Override
     public void onDestroy() {
         handler.removeCallbacksAndMessages(null);
+        getSystemService(ConnectivityManager.class).unregisterNetworkCallback(onNetwork);
         letSleep();
         super.onDestroy();
     }

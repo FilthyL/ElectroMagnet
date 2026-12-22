@@ -37,7 +37,10 @@
   <!-- Main app -->
   <div id="app" class="app" hidden>
     <header id="hero" class="hero">
-      <button id="open-settings" class="round" type="button" aria-label="Settings" data-icon="settings"></button>
+      <div class="hero-buttons">
+        <button id="open-tools" class="round" type="button" aria-label="Sort, filter and select" data-icon="tools"></button>
+        <button id="open-settings" class="round" type="button" aria-label="Settings" data-icon="settings"></button>
+      </div>
       <p id="hero-label" class="hero-label"></p>
       <h1 class="hero-value"><span id="hero-arrow" class="hero-arrow" data-icon="waiting"></span><span id="hero-number"></span><span id="hero-unit" class="hero-unit"></span></h1>
       <p id="hero-sub" class="hero-sub"></p>
@@ -45,7 +48,9 @@
     </header>
 
     <main class="content">
+      <button id="view-note" class="view-note" type="button" hidden></button>
       <section hidden><h2 class="section">Downloading</h2><ul id="downloading"></ul></section>
+      <section hidden><h2 class="section">Waiting</h2><ul id="waiting"></ul></section>
       <section hidden><h2 class="section">Seeding</h2><ul id="seeding"></ul></section>
       <section hidden><h2 class="section">Paused</h2><ul id="paused"></ul></section>
     </main>
@@ -55,6 +60,13 @@
         <span class="add-label"><span data-icon="search"></span>Search or add a torrent</span>
         <span class="add-plus" data-icon="plus"></span>
       </button>
+      <div id="picked" class="add picked" hidden>
+        <span id="picked-count"></span>
+        <button id="picked-resume" type="button" aria-label="Resume" data-icon="play"></button>
+        <button id="picked-pause" type="button" aria-label="Pause" data-icon="pause"></button>
+        <button id="picked-remove" type="button" aria-label="Remove" data-icon="trash"></button>
+        <button id="picked-done" type="button" aria-label="Done" data-icon="close"></button>
+      </div>
     </div>
   </div>
 
@@ -70,7 +82,7 @@
       <label class="sr-only" for="add-magnet">Search, or paste a magnet link</label>
       <div class="paste">
         <span data-icon="search"></span>
-        <input id="add-magnet" type="text" inputmode="search" enterkeyhint="search" placeholder="Search or paste a magnet link"
+        <input id="add-magnet" type="text" inputmode="search" enterkeyhint="search" placeholder="Search or paste a link"
                autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="8192">
         <button id="paste-magnet" class="capsule" type="button" hidden>Paste</button>
       </div>
@@ -83,13 +95,16 @@
         <button type="button" data-kind="software" aria-pressed="false">Software</button>
       </div>
       <p id="add-error" class="form-error" role="alert"></p>
+      <label id="add-choose" class="line switch" hidden><span>Choose the files first</span><input id="add-choose-on" type="checkbox"></label>
       <button id="add-submit" class="primary" type="submit" hidden>Start download</button>
       <label id="file-pick" class="line file-pick" for="add-file">
         <span id="add-file-label">Choose a .torrent file</span>
         <span data-icon="chevron" aria-hidden="true"></span>
       </label>
       <button id="open-sources" class="line" type="button"><span>Search sources</span><span data-icon="chevron" aria-hidden="true"></span></button>
+      <button id="open-create" class="line" type="button"><span>Share a file of your own</span><span data-icon="chevron" aria-hidden="true"></span></button>
       <input id="add-file" class="sr-only" type="file" accept=".torrent,application/x-bittorrent">
+      <input id="create-file" class="sr-only" type="file">
     </form>
     <ul id="results"></ul>
     <p id="search-note" class="soft search-note" role="status">Search free films, music, books and software from the Internet Archive.</p>
@@ -137,10 +152,16 @@
       <button id="detail-open" class="primary" type="button"></button>
       <button id="detail-toggle" class="secondary" type="button"></button>
     </div>
-    <h3 id="files-title" class="section">Files</h3>
+    <div class="section-head">
+      <h3 id="files-title" class="section">Files</h3>
+      <button id="files-choose" class="capsule-quiet" type="button" hidden>Choose</button>
+    </div>
     <ul id="detail-files" class="files"></ul>
+    <button id="files-save" class="primary" type="button" hidden>Download these</button>
     <h3 class="section">Details</h3>
     <dl id="detail-info" class="info"></dl>
+    <button id="detail-people" class="line" type="button"><span>Trackers and peers</span><span data-icon="chevron" aria-hidden="true"></span></button>
+    <button id="detail-more" class="line" type="button"><span>More</span><span data-icon="chevron" aria-hidden="true"></span></button>
     <button id="detail-copy" class="line" type="button">Copy magnet link</button>
     <button id="detail-remove" class="line danger" type="button">Remove…</button>
   </section>
@@ -157,10 +178,76 @@
       <button id="menu-play" type="button"></button>
       <a id="menu-out" href="#"></a>
       <button id="menu-toggle" type="button"></button>
+      <button id="menu-first" type="button"></button>
       <button id="menu-detail" type="button"></button>
+      <button id="menu-more" type="button"></button>
       <button id="menu-copy" type="button"></button>
       <button id="menu-remove" type="button"></button>
       <button id="menu-delete" class="danger" type="button"></button>
+    </div>
+  </section>
+
+  <section id="sheet-people" class="sheet sheet-tall" role="dialog" aria-modal="true" aria-labelledby="people-title" hidden>
+    <header class="sheet-bar">
+      <h2 id="people-title">Trackers and peers</h2>
+      <button class="round" type="button" aria-label="Close" data-close data-icon="close"></button>
+    </header>
+    <h3 class="section">Trackers</h3>
+    <ul id="tracker-list"></ul>
+    <form id="tracker-form" autocomplete="off">
+      <label class="sr-only" for="tracker-new">Tracker links to add</label>
+      <div class="paste"><span data-icon="plus"></span>
+        <input id="tracker-new" type="text" inputmode="url" enterkeyhint="done" placeholder="Add tracker links" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="8000"></div>
+    </form>
+    <button id="ask-again" class="secondary spaced" type="button">Look for more people now</button>
+    <h3 class="section">Connected</h3>
+    <ul id="peer-list"></ul>
+  </section>
+
+  <section id="sheet-more" class="sheet" role="dialog" aria-modal="true" aria-labelledby="more-title" hidden>
+    <header class="sheet-bar">
+      <h2 id="more-title">More</h2>
+      <button class="round" type="button" aria-label="Close" data-close data-icon="close"></button>
+    </header>
+    <form id="more-form">
+      <label class="line"><span>Name</span><span class="amount wide"><input id="more-name" type="text" maxlength="300" autocorrect="off" spellcheck="false"></span></label>
+      <label class="line"><span>Download limit</span>
+        <span class="amount"><input id="more-down" type="number" inputmode="numeric" min="0" step="1" placeholder="No limit"><span class="unit"> KB/s</span></span></label>
+      <label class="line"><span>Upload limit</span>
+        <span class="amount"><input id="more-up" type="number" inputmode="numeric" min="0" step="1" placeholder="No limit"><span class="unit"> KB/s</span></span></label>
+      <button class="secondary spaced" type="submit">Save</button>
+    </form>
+    <div class="menu">
+      <button id="more-recheck" type="button"></button>
+      <button id="more-move" type="button"></button>
+      <a id="more-torrent" href="#"></a>
+    </div>
+  </section>
+
+  <section id="sheet-tools" class="sheet" role="dialog" aria-modal="true" aria-labelledby="tools-title" hidden>
+    <header class="sheet-bar">
+      <h2 id="tools-title">Your list</h2>
+      <button class="round" type="button" aria-label="Close" data-close data-icon="close"></button>
+    </header>
+    <label class="sr-only" for="tools-find">Find in your list</label>
+    <div class="paste"><span data-icon="search"></span>
+      <input id="tools-find" type="search" placeholder="Find in your list" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="200"></div>
+    <div id="tools-kind" class="kinds" role="group" aria-label="Kind">
+      <button type="button" data-show="all" aria-pressed="true">All</button>
+      <button type="button" data-show="video" aria-pressed="false">Films</button>
+      <button type="button" data-show="audio" aria-pressed="false">Audio</button>
+      <button type="button" data-show="book" aria-pressed="false">Books</button>
+      <button type="button" data-show="game" aria-pressed="false">Games</button>
+      <button type="button" data-show="other" aria-pressed="false">Other</button>
+    </div>
+    <label class="line"><span>Sort by</span>
+      <select id="tools-sort">
+        <option value="queue">Queue</option><option value="new">Newest</option><option value="name">Name</option>
+        <option value="progress">Progress</option><option value="speed">Speed</option><option value="size">Size</option>
+      </select></label>
+    <div class="menu">
+      <button id="tools-pause" type="button"></button>
+      <button id="tools-select" type="button"></button>
     </div>
   </section>
 
@@ -190,6 +277,32 @@
         <span class="amount"><input id="limit-up" type="number" inputmode="numeric" min="0" step="1" placeholder="No limit"><span class="unit"> KB/s</span></span></label>
       <button class="secondary" type="submit">Save limits</button>
     </form>
+    <label class="line switch"><span>Other limits at night</span><input type="checkbox" data-rule="night"></label>
+    <div id="night-rules" hidden>
+      <label class="line"><span>From</span><input id="night-from" type="time" required></label>
+      <label class="line"><span>Until</span><input id="night-to" type="time" required></label>
+      <label class="line"><span>Download then</span>
+        <span class="amount"><input id="night-down" type="number" inputmode="numeric" min="0" step="1" placeholder="No limit"><span class="unit"> KB/s</span></span></label>
+      <label class="line"><span>Upload then</span>
+        <span class="amount"><input id="night-up" type="number" inputmode="numeric" min="0" step="1" placeholder="No limit"><span class="unit"> KB/s</span></span></label>
+    </div>
+
+    <div id="phone-rules" hidden>
+      <h3 class="section">When torrents may run</h3>
+      <label class="line switch"><span>Only on Wi-Fi</span><input type="checkbox" data-rule="wifiOnly"></label>
+      <label class="line switch"><span>Only while charging</span><input type="checkbox" data-rule="chargingOnly"></label>
+      <label class="line switch"><span>Stop below 20% battery</span><input type="checkbox" data-rule="batterySaver"></label>
+      <label class="line switch"><span>Only over a VPN</span><input type="checkbox" data-rule="vpnOnly"></label>
+    </div>
+
+    <h3 class="section">Queue and seeding</h3>
+    <label class="line"><span>Download at once</span>
+      <select id="at-once"><option value="0">All</option><option>1</option><option>2</option><option>3</option><option>5</option><option>10</option></select></label>
+    <label class="line"><span>Stop seeding</span>
+      <select id="seed-rule">
+        <option value="-1 -1">Never</option><option value="0 -1">When complete</option><option value="1 -1">At ratio 1</option><option value="2 -1">At ratio 2</option>
+        <option value="-1 60">After an hour</option><option value="-1 1440">After a day</option><option value="-1 10080">After a week</option>
+      </select></label>
 
     <h3 id="install-title" class="section">Use it like an app</h3>
     <p id="install-help" class="soft">In Safari, tap Share, then Add to Home Screen. Open the new icon and sign in with a pairing code.</p>
@@ -206,6 +319,14 @@
       <a id="folder-normal" class="quiet" href="electromagnet-folder:normal" hidden>Use the normal folder again</a>
       <p class="soft fine">For new torrents. The ones in your list stay where they are.</p>
     </div>
+
+    <h3 class="section">Your list</h3>
+    <a id="backup-save" class="line" href="/api/backup" download><span>Save a copy</span><span data-icon="save" aria-hidden="true"></span></a>
+    <label class="line" for="backup-file"><span>Put a copy back</span><span data-icon="chevron" aria-hidden="true"></span></label>
+    <input id="backup-file" class="sr-only" type="file" accept="application/json,.json">
+    <p id="totals" class="soft fine"></p>
+
+    <h3 class="section">App</h3>
     <button id="sign-out" class="line danger" type="button">Sign out of this device</button>
     <a id="stay-on" class="line" href="electromagnet-background:" hidden><span>Keep running in the background</span><span data-icon="chevron" aria-hidden="true"></span></a>
     <button id="open-licences" class="line" type="button">Licences</button>

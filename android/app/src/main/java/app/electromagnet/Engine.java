@@ -10,6 +10,7 @@ import org.json.JSONObject;
 
 import java.io.File;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -23,6 +24,8 @@ final class Engine {
     static volatile JSONObject ready;
     static volatile Supplier<String> activity = () -> null;
     static volatile BiConsumer<String, String> folder = (id, label) -> {};
+    static volatile Consumer<String> holder = reason -> {};
+    static volatile Consumer<Boolean> pauser = pause -> {};
 
     private Engine() {}
 
@@ -33,6 +36,11 @@ final class Engine {
 
     /** New torrents go to this folder from now on. An empty one means the normal folder. */
     static native void choose(String folder, String label);
+
+    /** Why nothing may run right now: "wifi", "vpn", "charging" or "battery". Empty if all is well. */
+    static native void hold(String reason);
+
+    static native void pauseAll(boolean pause);
 
     private static Context app;
 
@@ -58,6 +66,8 @@ final class Engine {
                 answer = parse(begin(new File(app.getNoBackupFilesDir(), "data").getPath(), downloads(app).getPath()));
                 activity = Engine::activity;
                 folder = Engine::choose;
+                holder = Engine::hold;
+                pauser = Engine::pauseAll;
             } catch (LinkageError e) {
                 Log.e("engine", "could not start", e);
                 answer = parse("{\"error\":\"could not start\"}");

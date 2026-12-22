@@ -38,6 +38,8 @@ use crate::text::{Checked, InputError, bad, extension, is_info_hash, url_encode}
 
 include!(concat!(env!("OUT_DIR"), "/assets.rs"));
 
+const LOOK_EVERY: Duration = Duration::from_secs(30 * 60);
+const MAX_BACKUP_BYTES: usize = 8 * 1024 * 1024;
 const MAX_JSON_BYTES: usize = 64 * 1024;
 const MAX_CONNECTIONS: usize = 256;
 
@@ -206,7 +208,7 @@ impl App {
             let tag = URL_SAFE_NO_PAD.encode(aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, body));
             (*path, Asset { kind, body, tag: format!("\"{tag}\"") })
         });
-        Ok(Arc::new(Self {
+        let app = Arc::new(Self {
             auth,
             engine: Engine::start(settings, config.http.clone()).await?,
             archive: Archive::new(config.http.clone()),
@@ -215,7 +217,35 @@ impl App {
             extra_hosts: config.extra_hosts,
             trust_proxy: config.trust_proxy,
             open_files: Arc::new(Semaphore::new(12)),
-        }))
+        });
+        let watched = Arc::downgrade(&app);
+        tokio::spawn(async move {
+            let mut every = tokio::time::interval(LOOK_EVERY);
+            while let Some(app) = {
+                every.tick().await;
+                watched.upgrade()
+            } {
+                app.look_for_news().await;
+            }
+        });
+        Ok(app)
+    }
+
+    /// Adds what is new in the sources that are followed.
+    pub async fn look_for_news(&self) {
+        if self.engine.is_held() {
+            return;
+        }
+        for (source, item) in self.sources.news().await {
+            let added = match self.sources.fetch(&source, &item).await {
+                Ok(Found::Magnet(link)) => self.engine.add_magnet(&link, None, false),
+                Ok(Found::File(bytes, title)) => self.engine.add_file(&bytes, Some(&title), false),
+                Err(e) => Err(e),
+            };
+            if let Err(e) = added {
+                crate::log(&format!("a new item was not added: {}", e.message));
+            }
+        }
     }
 
     /// Answers requests until the listener is dropped.
@@ -317,6 +347,7 @@ impl App {
         B::Error: std::error::Error + Send + Sync + 'static,
     {
         let method = request.method().as_str().to_owned();
+        let choose = url.query_pairs().any(|(k, v)| k == "choose" && v == "1");
         let query = |key: &str| url.query_pairs().find(|(k, _)| k == key).map(|(_, v)| v.into_owned()).unwrap_or_default();
         let parts: Vec<_> = url.path()["/api/".len()..].split('/').collect();
         let ok = || send(200, &json!({ "ok": true }));
@@ -376,11 +407,11 @@ impl App {
                 let map = read_json(request).await?;
                 let (id, source) = (text(&map, "id"), text(&map, "source"));
                 let added = if source.is_empty() {
-                    self.engine.add_file(&self.archive.torrent(id).await?, Some(text(&map, "title")))?
+                    self.engine.add_file(&self.archive.torrent(id).await?, Some(text(&map, "title")), choose)?
                 } else {
                     match self.sources.fetch(source, id).await? {
-                        Found::Magnet(link) => self.engine.add_magnet(&link)?,
-                        Found::File(bytes, title) => self.engine.add_file(&bytes, Some(&title))?,
+                        Found::Magnet(link) => self.engine.add_magnet(&link, None, choose)?,
+                        Found::File(bytes, title) => self.engine.add_file(&bytes, Some(&title), choose)?,
                     }
                 };
                 send(201, &added)
@@ -402,9 +433,15 @@ impl App {
             ("POST", ["torrents"]) => {
                 let kind = head(&request, "content-type");
                 if kind.starts_with("application/x-bittorrent") || kind.starts_with("application/octet-stream") {
-                    send(201, &self.engine.add_file(&body(request, MAX_TORRENT_BYTES).await?, None)?)
+                    send(201, &self.engine.add_file(&body(request, MAX_TORRENT_BYTES).await?, None, choose)?)
                 } else {
-                    send(201, &self.engine.add_magnet(text(&read_json(request).await?, "magnet"))?)
+                    let map = read_json(request).await?;
+                    let link = text(&map, "magnet").trim();
+                    if link.get(..4).is_some_and(|s| s.eq_ignore_ascii_case("http")) {
+                        send(201, &self.engine.add_file(&self.sources.torrent_at(link).await?, None, choose)?)
+                    } else {
+                        send(201, &self.engine.add_magnet(link, None, choose)?)
+                    }
                 }
             }
             (_, ["torrents", hash, ..]) if !is_info_hash(hash) => return Err(InputError::new(404, "Not found")),
@@ -415,6 +452,36 @@ impl App {
             }
             ("POST", ["torrents", hash, "pause"]) => send(200, &self.engine.pause(hash).await?),
             ("POST", ["torrents", hash, "resume"]) => send(200, &self.engine.resume(hash).await?),
+            ("POST", ["torrents", hash, "files"]) => {
+                let map = read_json(request).await?;
+                let wanted: Vec<_> = map.get("wanted").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_u64).map(|i| i as usize).collect();
+                send(200, &self.engine.choose_files(hash, &wanted).await?)
+            }
+            ("POST", ["torrents", hash, "limits"]) => send(200, &self.engine.limit_one(hash, &read_json(request).await?.into()).await?),
+            ("POST", ["torrents", hash, "recheck"]) => send(200, &self.engine.recheck(hash).await?),
+            ("POST", ["torrents", hash, "first"]) => send(200, &self.engine.move_in_queue(hash, true)?),
+            ("POST", ["torrents", hash, "last"]) => send(200, &self.engine.move_in_queue(hash, false)?),
+            ("POST", ["torrents", hash, "name"]) => send(200, &self.engine.rename(hash, text(&read_json(request).await?, "name"))?),
+            ("POST", ["torrents", hash, "move"]) => send(200, &self.engine.move_files(hash).await?),
+            ("POST", ["torrents", hash, "announce"]) => send(200, &self.engine.ask_again(hash).await?),
+            ("GET", ["torrents", hash, "trackers"]) => send(200, &self.engine.trackers_of(hash)?),
+            ("POST", ["torrents", hash, "trackers"]) => send(200, &self.engine.add_trackers(hash, text(&read_json(request).await?, "trackers")).await?),
+            ("GET", ["torrents", hash, "peers"]) => send(200, &self.engine.peers_of(hash)?),
+            ("GET", ["torrents", hash, "torrent"]) => {
+                let (name, bytes) = self.engine.torrent_of(hash)?;
+                attachment(&format!("{name}.torrent"), "application/x-bittorrent", bytes)
+            }
+            ("GET", ["backup"]) => attachment("ElectroMagnet backup.json", "application/json", self.engine.backup().to_string().into_bytes()),
+            ("POST", ["backup"]) => {
+                let backup = serde_json::from_slice(&body(request, MAX_BACKUP_BYTES).await?).map_err(|_| bad("That isn’t a backup of ElectroMagnet."))?;
+                send(200, &json!({ "added": self.engine.restore_backup(&backup)? }))
+            }
+            // Makes a torrent of a file that is sent here, and shares it.
+            ("POST", ["create"]) => {
+                let size = head(&request, "content-length").parse().map_err(|_| bad("Bad request"))?;
+                send(201, &self.engine.create(&query("name"), size, Box::pin(request.into_body())).await?)
+            }
+            ("POST", ["sources", id]) => send(200, &self.sources.follow(id, text(&read_json(request).await?, "words"))?),
             ("GET" | "HEAD", ["torrents", hash, "files", index]) => {
                 let no_file = || InputError::new(404, "No such file.");
                 let index = Some(index).filter(|i| i.len() <= 6 && i.bytes().all(|b| b.is_ascii_digit())).and_then(|i| i.parse().ok());
@@ -477,6 +544,14 @@ impl App {
         }
         Ok(reply)
     }
+}
+
+/// Something to save as a file.
+fn attachment(name: &str, kind: &str, bytes: Vec<u8>) -> Reply {
+    let mut reply = reply(200, kind, bytes);
+    let plain: String = name.chars().map(|c| if matches!(c, ' '..='~') && !matches!(c, '"' | '\\') { c } else { '_' }).take(150).collect();
+    set(&mut reply, "content-disposition", &format!("attachment; filename=\"{plain}\"; filename*=UTF-8''{}", url_encode(name)));
+    reply
 }
 
 /// The first and last byte asked for, or nothing if that makes no sense.

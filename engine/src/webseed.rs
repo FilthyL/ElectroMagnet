@@ -249,8 +249,10 @@ impl Source {
         let Ok(_room) = self.room.acquire().await else { return false };
         let size = self.meta.piece_size(piece) as usize;
         let mut bytes = Vec::with_capacity(size);
-        for wait in [1, 5, 15, 30] {
+        let mut waits = [1, 5, 15, 30].into_iter();
+        loop {
             let mut gone = 0;
+            let before = bytes.len();
             for seed in 0..self.meta.web_seeds.len() {
                 let had = bytes.len();
                 match self.rest_of_piece(seed, piece, &mut bytes, news).await {
@@ -267,7 +269,11 @@ impl Source {
             if gone == self.meta.web_seeds.len() {
                 break;
             }
-            tokio::time::sleep(Duration::from_secs(wait)).await;
+            // Cut off half way: go on at once, as long as each try gets somewhere.
+            if bytes.len() - before < size / 20 + 1 {
+                let Some(wait) = waits.next() else { break };
+                tokio::time::sleep(Duration::from_secs(wait)).await;
+            }
         }
         self.missing.lock().insert(piece);
         false

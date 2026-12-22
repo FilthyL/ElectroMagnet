@@ -1,14 +1,18 @@
 //! The list of torrents: adding, pausing, removing and remembering them. The
 //! downloading itself is done by librqbit.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::fs;
 use std::net::SocketAddr;
+use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Context;
+use bytes::Buf;
+use http_body_util::BodyExt;
+use hyper::body::Body;
 use librqbit::api::TorrentIdOrHash;
 use librqbit::dht::DhtPersistenceConfig;
 use librqbit::limits::LimitsConfig;
@@ -24,9 +28,10 @@ use tokio::task::AbortHandle;
 
 use crate::auth::{now, private_folder, read_json, write_private};
 use crate::http::Http;
-use crate::meta::{File, Meta};
+use crate::meta::{File, Meta, numbered, single_file};
+use crate::rules::{self, PHONE_REASONS, Rules, TURN};
 use crate::storage::{NO_DEVICE, Picker, Place, Places};
-use crate::text::{Checked, InputError, Magnet, display_name, extension, is_info_hash, parse_magnet};
+use crate::text::{Checked, InputError, Magnet, bad, disk_part, display_name, extension, filter_trackers, is_info_hash, parse_magnet};
 use crate::trackers::{Trackers, more_trackers};
 use crate::webseed::WebSeeds;
 
@@ -35,6 +40,7 @@ type ManagedTorrentHandle = Arc<ManagedTorrent>;
 const MAX_TORRENTS: usize = 500;
 const MAX_RATE: f64 = 10.0 * 1024.0 * 1024.0 * 1024.0; // bytes/s; anything above is "unlimited"
 const MIN_RATE: u32 = 16 * 1024; // one block, the least that can be asked for at once
+const MAX_CREATED: u64 = 1 << 40;
 const MAX_PEERS: usize = 200; // for each torrent
 const HISTORY_LENGTH: usize = 90; // seconds of download speed kept for the graph
 const MAP_CELLS: usize = 336; // squares in the piece map on the detail screen
@@ -96,6 +102,22 @@ struct Entry {
     /// Which copy of its name it is saved under. Decided when it first starts.
     copy: Option<u32>,
     meta: Option<Arc<Meta>>,
+    /// The files that are wanted. None for all of them.
+    only: Option<BTreeSet<usize>>,
+    /// Stays still until someone has said which files are wanted.
+    choosing: bool,
+    /// Why it isn't running although it isn't paused, see `rules`.
+    waiting: Option<&'static str>,
+    /// Its place in the queue. Lower comes first.
+    order: u64,
+    download_limit: i64,
+    upload_limit: i64,
+    /// From earlier runs. The library only counts the current one.
+    uploaded_before: u64,
+    uploaded_now: u64,
+    seeded_seconds: u64,
+    /// While its files go to another folder: how far that is.
+    moving: Option<f64>,
     run: Option<Run>,
 }
 
@@ -114,6 +136,17 @@ struct State {
     download_limit: i64,
     upload_limit: i64,
     folder: Choice,
+    rules: Rules,
+    /// Everything rests until it is let go again.
+    all_paused: bool,
+    /// Why the phone's app makes everything wait.
+    held: Option<&'static str>,
+    /// The speed limits in use, to notice when others apply.
+    limits: Option<(i64, i64)>,
+    total_down: u64,
+    total_up: u64,
+    /// What the library had counted when the totals were last updated.
+    counted: (u64, u64),
     history: VecDeque<u64>,
     runs: u64,
     changed: bool,
@@ -161,16 +194,36 @@ impl Entry {
         self.run.as_ref()?.handle.as_ref()
     }
 
+    /// Whether it should be still, for whatever reason.
+    fn rests(&self) -> bool {
+        self.paused || self.waiting.is_some() || self.moving.is_some() || (self.choosing && self.meta.is_some())
+    }
+
+    fn is_done(&self) -> bool {
+        self.completed.is_some()
+    }
+
+    fn wants(&self, index: usize) -> bool {
+        self.only.as_ref().is_none_or(|only| only.contains(&index))
+    }
+
+    /// The size of the files that are wanted.
+    fn measure(&mut self) {
+        if let Some(meta) = &self.meta {
+            self.length = meta.files.iter().enumerate().filter(|(i, _)| self.wants(*i)).map(|(_, f)| f.length).sum();
+        }
+    }
+
     /// Numbers for a torrent whose files on disk have been checked.
     fn ready(&self) -> Option<TorrentStats> {
         let stats = self.handle()?.stats();
-        (!self.paused && matches!(stats.state, TorrentStatsState::Live)).then_some(stats)
+        (!self.rests() && matches!(stats.state, TorrentStatsState::Live)).then_some(stats)
     }
 
     fn learn(&mut self, meta: Arc<Meta>) {
         self.name.clone_from(&meta.name);
-        self.length = meta.length;
         self.meta = Some(meta);
+        self.measure();
     }
 
     fn files(&self) -> &[File] {
@@ -178,6 +231,7 @@ impl Entry {
     }
 
     fn note(&mut self, stats: &TorrentStats) -> bool {
+        self.uploaded_now = stats.uploaded_bytes;
         self.progress = if stats.finished { 1.0 } else { part(stats.progress_bytes, self.length).min(0.9999) };
         let just_done = stats.finished && self.completed.is_none();
         if just_done {
@@ -193,7 +247,10 @@ impl Entry {
         }
         let status = match &ready {
             _ if self.error.is_some() => "error",
+            _ if self.moving.is_some() => "moving",
             _ if self.paused => "paused",
+            _ if self.choosing && self.meta.is_some() => "choosing",
+            _ if self.waiting.is_some() => "waiting",
             None => "metadata",
             Some(stats) if stats.finished => "seeding",
             Some(_) => "downloading",
@@ -202,7 +259,7 @@ impl Entry {
         let speed = |mbps: f64| (mbps * 1024.0 * 1024.0).round() as u64;
         let down = live.map_or(0, |l| speed(l.download_speed.mbps));
         let done = ready.as_ref().map_or_else(|| (self.progress * self.length as f64).round() as u64, |s| s.progress_bytes);
-        let uploaded = ready.as_ref().map_or(0, |s| s.uploaded_bytes);
+        let uploaded = self.uploaded_before + self.uploaded_now;
         let peers = live.map(|l| &l.snapshot.peer_stats);
         let extra = self.run.as_ref().and_then(|r| r.seeds.as_ref()).map_or(0, WebSeeds::extra);
         // What the trackers say there is. People who are connected surely exist.
@@ -213,7 +270,7 @@ impl Entry {
         });
         let files = self.files();
         // Only offered once the picture has fully arrived and been verified.
-        let cover = ready.as_ref().and_then(|s| cover_index(files).filter(|c| s.file_progress.get(*c) == Some(&files[*c].length)));
+        let cover = ready.as_ref().and_then(|s| cover_index(files).filter(|c| self.wants(*c) && s.file_progress.get(*c) == Some(&files[*c].length)));
         json!({
             "infoHash": self.hash,
             "name": self.title.as_ref().unwrap_or(&self.name),
@@ -230,7 +287,10 @@ impl Entry {
             "seedsKnown": known.map(|(s, _)| (s as usize).max(seeds)),
             "leechersKnown": known.map(|(_, l)| (l as usize).max(others)),
             "eta": (status == "downloading" && down > 0).then(|| self.length.saturating_sub(done).div_ceil(down.max(1)) * 1000),
-            "ratio": (ready.is_some() && self.length > 0).then(|| round(uploaded as f64 / self.length as f64)),
+            "ratio": (self.length > 0).then(|| round(uploaded as f64 / self.length as f64)),
+            "waitingFor": self.waiting,
+            "order": self.order,
+            "moving": self.moving,
             "addedAt": self.added,
             "completedAt": self.completed,
             "fileCount": self.meta.as_ref().map(|m| m.files.iter().filter(|f| !f.padding).count()),
@@ -288,19 +348,20 @@ impl Engine {
 
     // ---------- adding ----------
 
-    pub fn add_magnet(self: &Arc<Self>, text: &str) -> Checked<Value> {
+    /// With `choose`, nothing is downloaded until someone picks the files.
+    pub fn add_magnet(self: &Arc<Self>, text: &str, title: Option<&str>, choose: bool) -> Checked<Value> {
         let magnet = parse_magnet(text)?;
-        self.add(magnet, None, None)
+        self.add(magnet, None, title.and_then(display_name), choose)
     }
 
-    pub fn add_file(self: &Arc<Self>, bytes: &[u8], title: Option<&str>) -> Checked<Value> {
+    pub fn add_file(self: &Arc<Self>, bytes: &[u8], title: Option<&str>, choose: bool) -> Checked<Value> {
         let meta = Meta::read(bytes)?;
         let magnet =
             Magnet { hash: meta.hash.clone(), name: Some(meta.name.clone()), trackers: meta.trackers.clone(), web_seeds: meta.web_seeds.clone() };
-        self.add(magnet, Some(Arc::new(meta)), title.and_then(display_name))
+        self.add(magnet, Some(Arc::new(meta)), title.and_then(display_name), choose)
     }
 
-    fn add(self: &Arc<Self>, magnet: Magnet, meta: Option<Arc<Meta>>, title: Option<String>) -> Checked<Value> {
+    fn add(self: &Arc<Self>, magnet: Magnet, meta: Option<Arc<Meta>>, title: Option<String>, choose: bool) -> Checked<Value> {
         let mut state = self.state.lock();
         if state.entries.contains_key(&magnet.hash) {
             return Err(InputError::new(409, "That torrent is already in your list."));
@@ -315,18 +376,21 @@ impl Engine {
             title,
             folder: state.folder.id.clone(),
             added: now(),
+            order: state.entries.values().map(|e| e.order + 1).max().unwrap_or(0),
+            choosing: choose,
+            download_limit: -1,
+            upload_limit: -1,
             ..Default::default()
         };
         if let Some(meta) = meta {
             self.keep(&meta);
             entry.learn(meta);
         }
-        let summary = entry.summary();
         let hash = entry.hash.clone();
         state.entries.insert(hash.clone(), entry);
         state.changed = true;
-        self.run(&mut state, &hash);
-        Ok(summary)
+        self.arrange(&mut state);
+        Ok(state.entries.get_mut(&hash).ok_or_else(not_found)?.summary())
     }
 
     fn torrent_file(&self, hash: &str) -> PathBuf {
@@ -340,6 +404,44 @@ impl Engine {
     }
 
     // ---------- running ----------
+
+    /// Decides who may run and who waits, and starts what isn't running yet.
+    /// Those that have to stop are stopped by the next `tick`.
+    fn arrange(self: &Arc<Self>, state: &mut State) {
+        let all = if state.all_paused { Some("all") } else { state.held };
+        let mut turns = if state.rules.at_once == 0 { usize::MAX } else { state.rules.at_once as usize };
+        let mut line: Vec<_> = state.entries.values().filter(|e| !e.is_blocked()).map(|e| (e.order, e.added, e.hash.clone())).collect();
+        line.sort();
+        let mut start = Vec::new();
+        for (_, _, hash) in line {
+            let Some(entry) = state.entries.get_mut(&hash) else { continue };
+            let still = entry.paused || entry.error.is_some() || entry.moving.is_some() || (entry.choosing && entry.meta.is_some());
+            entry.waiting = if still {
+                None
+            } else if all.is_some() {
+                all
+            } else if entry.is_done() {
+                None
+            } else if turns == 0 {
+                Some(TURN)
+            } else {
+                turns -= 1;
+                None
+            };
+            if entry.rests() {
+                // Looking up a link has no handle that could be paused.
+                if let Some(looking) = entry.run.as_mut().filter(|r| r.handle.is_none()).and_then(|r| r.looking.take()) {
+                    looking.abort();
+                    entry.run = None;
+                }
+            } else if entry.error.is_none() && entry.run.is_none() {
+                start.push(hash);
+            }
+        }
+        for hash in start {
+            self.run(state, &hash);
+        }
+    }
 
     fn run(self: &Arc<Self>, state: &mut State, hash: &str) {
         state.runs += 1;
@@ -399,6 +501,9 @@ impl Engine {
                     return Ok(());
                 }
                 self.keep(&meta);
+                if self.with_run(hash, id, |entry| if entry.choosing { entry.run = None; true } else { false }).unwrap_or(true) {
+                    return Ok(());
+                }
                 meta
             }
         };
@@ -409,10 +514,12 @@ impl Engine {
         peers.extend(seeds.iter().flat_map(|s| &s.addresses));
 
         let _gate = self.gate.lock().await;
-        if self.with_run(hash, id, |e| e.paused).unwrap_or(true) {
+        // Resting in the meantime: forget this run, so that a new one can follow.
+        if self.with_run(hash, id, |e| if e.rests() { e.run = None; true } else { false }).unwrap_or(true) {
             return Ok(());
         }
-        let Some((folder, copy)) = self.with_run(hash, id, |e| (e.folder.clone(), e.copy)) else { return Ok(()) };
+        let wanted = self.with_run(hash, id, |e| (e.folder.clone(), e.copy, e.only.clone(), e.download_limit, e.upload_limit));
+        let Some((folder, copy, only, down, up)) = wanted else { return Ok(()) };
         let place = self.place(&folder)?;
         let (copy, meta) = match copy {
             Some(copy) => (copy, meta),
@@ -439,6 +546,8 @@ impl Engine {
             output_folder: Some(self.config.downloads.to_string_lossy().into_owned()),
             initial_peers: Some(peers),
             trackers: Some(self.meeting_points(&meta.trackers, meta.private)),
+            only_files: only.as_ref().map(|only| only.iter().copied().collect()),
+            ratelimits: LimitsConfig { download_bps: rate(down), upload_bps: rate(up) },
             ..Default::default()
         };
         let handle = match self.session.add_torrent(AddTorrent::from_bytes(meta.bare()), Some(options)).await? {
@@ -454,7 +563,7 @@ impl Engine {
             return self.session.delete(handle.id().into(), false).await; // removed in the meantime
         }
         // Fetch the artwork first so the list looks right straight away.
-        if let Some(cover) = cover_index(&meta.files) {
+        if let Some(cover) = cover_index(&meta.files).filter(|c| only.is_none_or(|only| only.contains(c))) {
             let engine = self.clone();
             tokio::spawn(async move {
                 let Ok(_turn) = engine.covers.acquire().await else { return };
@@ -552,15 +661,393 @@ impl Engine {
             entry.run.is_some().then(|| entry.handle().cloned())
         })?;
         match running {
-            Some(Some(handle)) if handle.is_paused() => {
+            Some(Some(handle)) if handle.is_paused() && !self.change(hash, |e| e.rests())? => {
                 if let Err(e) = self.session.unpause(&handle).await {
                     crate::log(&format!("{hash}: {e:#}"));
                 }
             }
-            Some(_) => {}
-            None => self.run(&mut self.state.lock(), hash),
+            _ => {}
+        }
+        self.arrange(&mut self.state.lock());
+        self.change(hash, Entry::summary)
+    }
+
+    /// Which files are wanted. Also starts a torrent that was waiting for this.
+    pub async fn choose_files(self: &Arc<Self>, hash: &str, wanted: &[usize]) -> Checked<Value> {
+        let _gate = self.gate.lock().await;
+        let handle = self.change(hash, |entry| {
+            let Some(meta) = &entry.meta else { return Err(InputError::new(409, "Its files aren’t known yet.")) };
+            let files = || meta.files.iter().enumerate().filter(|(_, f)| !f.padding).map(|(i, _)| i);
+            let only: BTreeSet<_> = files().filter(|i| wanted.contains(i)).collect();
+            if only.is_empty() {
+                return Err(bad("Choose at least one file."));
+            }
+            if entry.moving.is_some() || entry.handle().is_some_and(|h| matches!(h.stats().state, TorrentStatsState::Initializing { .. })) {
+                return Err(InputError::new(409, "It is still being checked. Try again in a moment."));
+            }
+            let (all, count) = (only.len() == files().count(), meta.files.len());
+            entry.only = (!all).then_some(only);
+            entry.choosing = false;
+            entry.measure();
+            // Whether it is complete depends on what is wanted.
+            entry.completed = None;
+            Ok(entry.handle().cloned().map(|h| (h, count)))
+        })??;
+        if let Some((handle, count)) = handle {
+            let only: HashSet<_> = self.change(hash, |e| (0..count).filter(|i| e.wants(*i)).collect())?;
+            if let Err(e) = self.session.update_only_files(&handle, &only).await {
+                crate::log(&format!("{hash}: {e:#}"));
+                return Err(InputError::new(409, "It is still being checked. Try again in a moment."));
+            }
+        }
+        self.arrange(&mut self.state.lock());
+        self.change(hash, Entry::summary)
+    }
+
+    /// Speed limits for one torrent.
+    pub async fn limit_one(self: &Arc<Self>, hash: &str, input: &Value) -> Checked<Value> {
+        let changed = self.change(hash, |entry| {
+            let new = (clean(&input["downloadLimit"]), clean(&input["uploadLimit"]));
+            let old = (entry.download_limit, entry.upload_limit);
+            (entry.download_limit, entry.upload_limit) = new;
+            old != new
+        })?;
+        if changed {
+            self.restart(hash, true).await?;
         }
         self.change(hash, Entry::summary)
+    }
+
+    /// Reads everything on disk again and fetches whatever is wrong.
+    pub async fn recheck(self: &Arc<Self>, hash: &str) -> Checked<Value> {
+        self.restart(hash, false).await?;
+        self.change(hash, Entry::summary)
+    }
+
+    /// Stops a torrent and starts it anew, for changes the library only takes
+    /// over at the start. With `trust` it remembers which pieces it has.
+    async fn restart(self: &Arc<Self>, hash: &str, trust: bool) -> Checked<()> {
+        let _gate = self.gate.lock().await;
+        self.stop(hash, trust).await?;
+        self.arrange(&mut self.state.lock());
+        Ok(())
+    }
+
+    /// Takes a torrent away from the library, but not from the list.
+    async fn stop(&self, hash: &str, trust: bool) -> Checked<()> {
+        let handle = self.change(hash, |entry| {
+            if let Some(looking) = entry.run.as_mut().and_then(|r| r.looking.take()) {
+                looking.abort();
+            }
+            let handle = entry.handle().cloned();
+            if let Some(stats) = handle.as_ref().map(|h| h.stats()).filter(|s| matches!(s.state, TorrentStatsState::Live)) {
+                entry.note(&stats);
+            }
+            entry.uploaded_before += std::mem::take(&mut entry.uploaded_now);
+            entry.error = None;
+            entry.run = None;
+            handle
+        })?;
+        let bits = self.resume_file(hash, "bitv");
+        let mut known = None;
+        if let Some(handle) = handle {
+            let _ = self.session.pause(&handle).await;
+            // What the library has on disk about this can be a little behind.
+            known = Api::new(self.session.clone(), None).api_dump_haves(handle.id().into()).ok().map(|(have, _)| have.as_raw_slice().to_vec());
+            self.forget(&handle).await;
+        }
+        match known.filter(|_| trust) {
+            // Only pieces that were checked are in there, so at worst a few are fetched again.
+            Some(known) => drop(fs::write(&bits, known)),
+            None if !trust => drop(fs::remove_file(&bits)),
+            None => {}
+        }
+        Ok(())
+    }
+
+    /// First in the queue, or last.
+    pub fn move_in_queue(self: &Arc<Self>, hash: &str, first: bool) -> Checked<Value> {
+        let mut state = self.state.lock();
+        if !state.entries.contains_key(hash) {
+            return Err(not_found());
+        }
+        let mut line: Vec<_> = state.entries.values().filter(|e| e.hash != hash).map(|e| (e.order, e.added, e.hash.clone())).collect();
+        line.sort();
+        let mut line: Vec<_> = line.into_iter().map(|(_, _, h)| h).collect();
+        line.insert(if first { 0 } else { line.len() }, hash.to_owned());
+        for (order, hash) in line.iter().enumerate() {
+            if let Some(entry) = state.entries.get_mut(hash) {
+                entry.order = order as u64;
+            }
+        }
+        state.changed = true;
+        self.arrange(&mut state);
+        Ok(state.entries.get_mut(hash).ok_or_else(not_found)?.summary())
+    }
+
+    /// Changes the name in the list. The files keep theirs.
+    pub fn rename(&self, hash: &str, title: &str) -> Checked<Value> {
+        self.change(hash, |entry| {
+            entry.title = display_name(title);
+            entry.summary()
+        })
+    }
+
+    pub async fn add_trackers(self: &Arc<Self>, hash: &str, text: &str) -> Checked<Value> {
+        let new = filter_trackers(text.split_whitespace().take(50));
+        if new.is_empty() {
+            return Err(bad("Paste one or more tracker links, starting with https:// or udp://."));
+        }
+        let meta = self.change(hash, |entry| {
+            let Some(meta) = &entry.meta else { return Err(InputError::new(409, "Its files aren’t known yet.")) };
+            let mut meta = Meta::clone(meta);
+            meta.trackers.extend(new.into_iter().filter(|t| !meta.trackers.contains(t)).collect::<Vec<_>>());
+            meta.trackers.truncate(100);
+            entry.meta = Some(Arc::new(meta.clone()));
+            if let Some(mut magnet) = entry.magnet.as_deref().and_then(|m| parse_magnet(m).ok()) {
+                magnet.trackers.clone_from(&meta.trackers);
+                entry.magnet = Some(magnet.link());
+            }
+            Ok(meta)
+        })??;
+        self.keep(&meta);
+        self.restart(hash, true).await?;
+        self.trackers_of(hash)
+    }
+
+    /// Asks everyone for more people right away.
+    pub async fn ask_again(self: &Arc<Self>, hash: &str) -> Checked<Value> {
+        let _gate = self.gate.lock().await;
+        if let Some(handle) = self.change(hash, |e| e.handle().filter(|_| !e.rests()).cloned())? {
+            let again = async {
+                self.session.pause(&handle).await?;
+                self.session.unpause(&handle).await
+            };
+            if let Err(e) = again.await {
+                crate::log(&format!("{hash}: {e:#}"));
+            }
+        }
+        self.change(hash, Entry::summary)
+    }
+
+    /// The trackers in use, and what each of them says.
+    pub fn trackers_of(&self, hash: &str) -> Checked<Value> {
+        let state = self.state.lock();
+        let entry = state.entries.get(hash).ok_or_else(not_found)?;
+        let own = entry.meta.as_ref().map(|m| m.trackers.clone()).or_else(|| Some(parse_magnet(entry.magnet.as_deref()?).ok()?.trackers)).unwrap_or_default();
+        let private = entry.meta.as_ref().is_some_and(|m| m.private);
+        let said = librqbit_tracker_comms::swarm_by_tracker(hash);
+        let line = |address: &str, used: &str, own: bool| {
+            let said = said.get(used);
+            json!({ "address": address, "own": own, "seeds": said.map(|s| s.0), "leechers": said.map(|s| s.1) })
+        };
+        let mut all: Vec<_> = own.iter().map(|t| line(t, &self.trackers.stand_in(t), true)).collect();
+        all.extend(more_trackers(&own, private).map(|t| line(t, t, false)));
+        Ok(json!({ "trackers": all, "private": private }))
+    }
+
+    /// Everyone who is connected.
+    pub fn peers_of(&self, hash: &str) -> Checked<Value> {
+        let state = self.state.lock();
+        let entry = state.entries.get(hash).ok_or_else(not_found)?;
+        let ours: HashSet<_> = entry.run.iter().filter_map(|r| r.seeds.as_ref()).flat_map(|s| s.addresses.iter().map(ToString::to_string)).collect();
+        let Some(live) = entry.ready().and_then(|_| entry.handle()?.live()) else { return Ok(json!({ "peers": [] })) };
+        let snapshot = serde_json::to_value(live.per_peer_stats_snapshot(Default::default())).unwrap_or_default();
+        let mut web = (0, 0u64);
+        let mut peers = Vec::new();
+        for (address, peer) in snapshot["peers"].as_object().into_iter().flatten().filter(|(_, p)| p["state"] == "live") {
+            let count = |key: &str| peer["counters"][key].as_u64().unwrap_or(0);
+            if ours.contains(address) {
+                web = (web.0 + 1, web.1 + count("fetched_bytes"));
+                continue;
+            }
+            let client = peer["client_name"].as_str().and_then(display_name);
+            peers.push(json!({ "address": address, "client": client, "down": count("fetched_bytes"), "up": count("uploaded_bytes") }));
+        }
+        peers.sort_by_key(|p| std::cmp::Reverse(p["down"].as_u64().unwrap_or(0) + p["up"].as_u64().unwrap_or(0)));
+        if web.0 > 0 {
+            peers.insert(0, json!({ "address": null, "client": "Web server", "down": web.1, "up": 0 }));
+        }
+        Ok(json!({ "peers": peers }))
+    }
+
+    /// The .torrent file, for sharing.
+    pub fn torrent_of(&self, hash: &str) -> Checked<(String, Vec<u8>)> {
+        let state = self.state.lock();
+        let entry = state.entries.get(hash).ok_or_else(not_found)?;
+        let meta = entry.meta.as_ref().ok_or_else(|| InputError::new(409, "Its files aren’t known yet."))?;
+        Ok((entry.title.as_ref().unwrap_or(&entry.name).clone(), meta.to_bytes()))
+    }
+
+    // ---------- moving to another folder ----------
+
+    /// Moves a torrent's files to the folder that is chosen now.
+    pub async fn move_files(self: &Arc<Self>, hash: &str) -> Checked<Value> {
+        let gate = self.gate.lock().await;
+        let to = self.state.lock().folder.id.clone();
+        self.change(hash, |entry| {
+            if entry.moving.is_some() {
+                return Err(InputError::new(409, "It is already being moved."));
+            }
+            if entry.folder == to {
+                return Err(InputError::new(409, "It is already in that folder."));
+            }
+            entry.moving = Some(0.0);
+            Ok(())
+        })??;
+        self.stop(hash, true).await?;
+        drop(gate);
+        let (engine, hash_too) = (self.clone(), hash.to_owned());
+        tokio::spawn(async move {
+            let moved = engine.clone().carry(&hash_too, &to).await;
+            let _ = engine.change(&hash_too, |entry| {
+                entry.moving = None;
+                match moved {
+                    Ok(()) => {}
+                    Err(e) => {
+                        crate::log(&format!("{hash_too}: could not move: {e:#}"));
+                        entry.error = Some(format!("Not moved. {}", friendly(&format!("{e:?}"))));
+                    }
+                }
+            });
+            engine.arrange(&mut engine.state.lock());
+        });
+        self.change(hash, Entry::summary)
+    }
+
+    async fn carry(self: Arc<Self>, hash: &str, to: &str) -> anyhow::Result<()> {
+        let (from, copy, meta) = self.change(hash, |e| (e.folder.clone(), e.copy, e.meta.clone())).map_err(|e| anyhow::anyhow!(e.message))?;
+        let (Some(meta), Some(_)) = (meta, copy) else {
+            // Nothing was saved yet, so there is nothing to carry.
+            let _ = self.change(hash, |e| e.folder = to.to_owned());
+            return Ok(());
+        };
+        let (old, new) = (self.place(&from)?, self.place(to)?);
+        let plain = Meta::read(&meta.to_bytes()).map_err(|e| anyhow::anyhow!(e.message))?;
+        let (engine, name, wanted) = (self.clone(), hash.to_owned(), meta.clone());
+        let (copy, target) = tokio::task::spawn_blocking(move || {
+            let copy = new.free_copy(&plain)?;
+            let target = wanted.as_copy_of(&plain, copy);
+            let total: u64 = wanted.files.iter().map(|f| f.length).sum();
+            let mut done = 0;
+            for (a, b) in wanted.files.iter().zip(&target.files).filter(|(a, _)| !a.padding) {
+                let Ok(mut source) = old.open(&a.path, false) else { continue }; // not wanted, or not there yet
+                let mut into = new.open(&b.path, true)?;
+                let mut buffer = vec![0; 1024 * 1024];
+                loop {
+                    let read = std::io::Read::read(&mut source, &mut buffer)?;
+                    if read == 0 {
+                        break;
+                    }
+                    std::io::Write::write_all(&mut into, &buffer[..read])?;
+                    done += read as u64;
+                    // Removed from the list in the meantime.
+                    if engine.change(&name, |e| e.moving = Some(part(done, total.max(1)))).is_err() {
+                        new.delete(&target.files);
+                        anyhow::bail!("removed");
+                    }
+                }
+                into.sync_all()?;
+            }
+            // Everything has arrived, so the old files can go.
+            old.delete(&wanted.files);
+            anyhow::Ok((copy, target))
+        })
+        .await??;
+        let bits = self.resume_file(hash, "bitv");
+        if let Ok(known) = fs::read(&bits) {
+            let _ = fs::write(&bits, known); // newer than the files again, so they aren't all read
+        }
+        let _ = self.change(hash, |e| (e.folder, e.copy, e.meta) = (to.to_owned(), Some(copy), Some(Arc::new(target))));
+        Ok(())
+    }
+
+    // ---------- making a torrent ----------
+
+    /// Saves what is sent as a file, and shares it as a new torrent.
+    pub async fn create<B>(self: &Arc<Self>, name: &str, size: u64, mut data: B) -> Checked<Value>
+    where
+        B: Body + Unpin,
+        B::Error: std::error::Error + Send + Sync + 'static,
+    {
+        let failed = |e: std::io::Error| InputError::new(500, &friendly(&format!("{e:?} {e}")));
+        let name = display_name(name).map(|n| disk_part(&n)).ok_or_else(|| bad("That file has no name."))?;
+        if size == 0 || size > MAX_CREATED {
+            return Err(bad("That file is empty or too large."));
+        }
+        let place = self.place(&self.state.lock().folder.id.clone()).map_err(|_| InputError::new(500, &friendly("os error 19)")))?;
+        // Around a thousand pieces, as is usual.
+        let piece = (size / 1000).next_power_of_two().clamp(16 * 1024, 16 * 1024 * 1024) as usize;
+        let one = |copy| numbered(&[File { name: name.clone(), path: name.clone(), length: size, original: vec![], padding: false }], copy).remove(0);
+        let new = (0..100).map(one).find(|f| place.open(&f.path, false).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound));
+        let new = new.ok_or_else(|| InputError::new(500, &friendly("Permission denied")))?;
+        let mut file = place.open(&new.path, true).map_err(failed)?;
+        let (mut hashes, mut part, mut left) = (Vec::new(), Vec::with_capacity(piece), size);
+        let received = async {
+            while left > 0 {
+                let frame = tokio::time::timeout(Duration::from_secs(60), data.frame()).await.ok().flatten();
+                let Some(Ok(frame)) = frame else { return Err(bad("The file didn’t arrive completely.")) };
+                let Ok(mut bytes) = frame.into_data() else { continue };
+                while bytes.has_remaining() {
+                    let now = bytes.remaining().min(piece - part.len()).min(left as usize);
+                    if now == 0 {
+                        return Err(bad("The file is longer than announced."));
+                    }
+                    part.extend_from_slice(&bytes.copy_to_bytes(now));
+                    left -= now as u64;
+                    if part.len() == piece || left == 0 {
+                        let full = std::mem::replace(&mut part, Vec::with_capacity(piece));
+                        let done = tokio::task::spawn_blocking(move || {
+                            std::io::Write::write_all(&mut file, &full)?;
+                            std::io::Result::Ok((file, crate::meta::sha1(&full)))
+                        });
+                        let hash;
+                        (file, hash) = done.await.map_err(|_| InputError::new(500, "Something went wrong."))?.map_err(failed)?;
+                        hashes.extend(hash);
+                    }
+                }
+            }
+            Ok(())
+        };
+        let result = match received.await {
+            Ok(()) => self.add_file(&single_file(&new.path, size, piece, &hashes), None, false),
+            Err(e) => Err(e),
+        };
+        if result.is_err() {
+            place.delete(&[new]);
+        }
+        result
+    }
+
+    // ---------- keeping a copy of the list ----------
+
+    /// The whole list, to put back later or on another phone.
+    pub fn backup(&self) -> Value {
+        let state = self.state.lock();
+        let mut entries: Vec<_> = state.entries.values().filter(|e| !e.is_blocked()).collect();
+        entries.sort_by_key(|e| (e.order, e.added));
+        let list: Vec<_> = entries.iter().map(|e| json!({ "title": e.title, "magnet": e.magnet, "only": e.only, "paused": e.paused })).collect();
+        json!({ "electromagnet": 1, "torrents": list })
+    }
+
+    /// Adds what isn't there yet. Returns how many that were.
+    pub fn restore_backup(self: &Arc<Self>, backup: &Value) -> Checked<usize> {
+        if backup["electromagnet"] != 1 {
+            return Err(bad("That isn’t a backup of ElectroMagnet."));
+        }
+        let mut added = 0;
+        for item in backup["torrents"].as_array().into_iter().flatten().take(MAX_TORRENTS) {
+            let Some(magnet) = item["magnet"].as_str() else { continue };
+            let Ok(summary) = self.add_magnet(magnet, item["title"].as_str(), false) else { continue };
+            added += 1;
+            let only: Option<BTreeSet<usize>> = item["only"].as_array().map(|only| only.iter().filter_map(|i| i.as_u64().map(|i| i as usize)).collect());
+            let _ = self.change(summary["infoHash"].as_str().unwrap_or(""), |entry| {
+                entry.only = only.filter(|o| !o.is_empty());
+                entry.paused = item["paused"].as_bool().unwrap_or(false);
+            });
+        }
+        self.arrange(&mut self.state.lock());
+        Ok(added)
     }
 
     pub async fn remove(&self, hash: &str, delete_files: bool) -> Checked<()> {
@@ -609,7 +1096,14 @@ impl Engine {
         let state = self.state.lock();
         let normal = state.folder.id.is_empty();
         let folder = if normal { self.config.downloads.to_string_lossy().into_owned() } else { state.folder.label.clone() };
-        json!({ "downloadLimit": state.download_limit, "uploadLimit": state.upload_limit, "downloadDir": folder, "ownFolder": !normal })
+        let mut all = json!({
+            "downloadLimit": state.download_limit, "uploadLimit": state.upload_limit, "downloadDir": folder, "ownFolder": !normal,
+            "allPaused": state.all_paused, "totalDown": state.total_down, "totalUp": state.total_up,
+        });
+        if let (Some(all), Value::Object(rules)) = (all.as_object_mut(), state.rules.to_json()) {
+            all.extend(rules);
+        }
+        all
     }
 
     /// Where new torrents go from now on: a folder from the phone's picker, or
@@ -621,11 +1115,7 @@ impl Engine {
         state.changed = true;
     }
 
-    pub fn change_settings(&self, input: &Value) -> Value {
-        let clean = |v: &Value| {
-            let n = v.as_f64().or_else(|| v.as_str()?.trim().parse().ok()).unwrap_or(-1.0);
-            if n > 0.0 && n < MAX_RATE { n as i64 } else { -1 }
-        };
+    pub fn change_settings(self: &Arc<Self>, input: &Value) -> Value {
         {
             let mut state = self.state.lock();
             if let Some(limit) = input.get("downloadLimit") {
@@ -634,10 +1124,13 @@ impl Engine {
             if let Some(limit) = input.get("uploadLimit") {
                 state.upload_limit = clean(limit);
             }
+            state.rules.change(input, clean);
+            if let Some(paused) = input.get("allPaused").and_then(Value::as_bool) {
+                state.all_paused = paused;
+            }
             state.changed = true;
-            let rate = |limit: i64| std::num::NonZeroU32::new(u32::try_from(limit).map_or(if limit > 0 { u32::MAX } else { 0 }, |l| if l == 0 { 0 } else { l.max(MIN_RATE) }));
-            self.session.ratelimits.set_download_bps(rate(state.download_limit));
-            self.session.ratelimits.set_upload_bps(rate(state.upload_limit));
+            self.limit(&mut state);
+            self.arrange(&mut state);
         }
         self.settings()
     }
@@ -654,7 +1147,7 @@ impl Engine {
     pub fn stats(&self) -> Value {
         let state = self.state.lock();
         let (down, up) = state.speed();
-        json!({ "downloadSpeed": down, "uploadSpeed": up, "history": state.history })
+        json!({ "downloadSpeed": down, "uploadSpeed": up, "history": state.history, "allPaused": state.all_paused })
     }
 
     pub fn detail(&self, hash: &str) -> Checked<Value> {
@@ -664,7 +1157,7 @@ impl Engine {
         let ready = entry.ready();
         let files: Vec<_> = entry.files().iter().enumerate().filter(|(_, f)| !f.padding).map(|(index, f)| {
             let have = ready.as_ref().and_then(|s| s.file_progress.get(index)).map(|have| part(*have, f.length));
-            json!({ "index": index, "name": f.name, "path": f.path, "length": f.length, "progress": have.or((entry.progress >= 1.0).then_some(1.0)) })
+            json!({ "index": index, "wanted": entry.wants(index), "name": f.name, "path": f.path, "length": f.length, "progress": have.or((entry.progress >= 1.0).then_some(1.0)) })
         }).collect();
         let shape = ready.as_ref().and(entry.meta.as_ref());
         let pieces = ready.as_ref().filter(|s| !s.finished).and_then(|_| {
@@ -672,6 +1165,9 @@ impl Engine {
             Some(piece_map(count as usize, MAP_CELLS, |i| have.get(i).is_some_and(|b| *b)))
         });
         detail["folder"] = json!(entry.folder);
+        detail["downloadLimit"] = json!(entry.download_limit);
+        detail["uploadLimit"] = json!(entry.upload_limit);
+        detail["private"] = json!(entry.meta.as_ref().is_some_and(|m| m.private));
         detail["torrentName"] = json!(entry.name);
         detail["magnet"] = json!(entry.magnet);
         detail["files"] = json!(files);
@@ -694,22 +1190,66 @@ impl Engine {
     /// What the phone's notification shows, and whether the phone has to stay awake.
     pub fn status(&self) -> Value {
         let mut state = self.state.lock();
-        let (mut busy, mut speed) = (0, 0);
+        let (mut busy, mut speed, mut waiting, mut resting) = (0, 0, 0, 0);
         for entry in state.entries.values_mut() {
             let summary = entry.summary();
             if matches!(summary["status"].as_str(), Some("downloading" | "metadata")) {
                 busy += 1;
                 speed += summary["downloadSpeed"].as_u64().unwrap_or(0);
             }
+            // Those that go on by themselves once the phone allows it again.
+            resting += u32::from(entry.waiting == Some("all") && !entry.is_done());
+            waiting += u32::from(entry.waiting.is_some_and(|w| PHONE_REASONS.contains(&w)) && !entry.is_done());
         }
         let done = state.entries.values().filter(|e| e.completed.is_some()).max_by_key(|e| e.completed);
         let done = done.map(|e| json!({ "id": e.hash, "name": e.title.as_ref().unwrap_or(&e.name), "at": e.completed }));
-        json!({ "downloading": busy, "speed": speed, "done": done })
+        json!({ "downloading": busy, "speed": speed, "done": done, "waiting": waiting, "resting": resting, "held": state.held, "allPaused": state.all_paused, "rules": state.rules.to_json() })
+    }
+
+    /// Adds what was sent and received since the last time to the totals.
+    fn count(&self, state: &mut State) -> bool {
+        let counters = self.session.stats_snapshot().counters;
+        let now = (counters.fetched_bytes, counters.uploaded_bytes);
+        let (down, up) = (now.0.saturating_sub(state.counted.0), now.1.saturating_sub(state.counted.1));
+        state.counted = now;
+        state.total_down += down;
+        state.total_up += up;
+        down + up > 0
+    }
+
+    /// Uses the speed limits that apply at this time of day.
+    fn limit(&self, state: &mut State) {
+        let night = state.rules.is_night(rules::minute_now());
+        let limits = if night { (state.rules.night_down, state.rules.night_up) } else { (state.download_limit, state.upload_limit) };
+        if state.limits != Some(limits) {
+            state.limits = Some(limits);
+            self.session.ratelimits.set_download_bps(rate(limits.0));
+            self.session.ratelimits.set_upload_bps(rate(limits.1));
+        }
+    }
+
+    /// The phone's app says why nothing may run now, such as no Wi-Fi, or that all is well.
+    pub fn hold(self: &Arc<Self>, reason: &str) {
+        let mut state = self.state.lock();
+        let held = PHONE_REASONS.into_iter().find(|r| *r == reason);
+        if state.held != held {
+            state.held = held;
+            self.arrange(&mut state);
+        }
+    }
+
+    pub fn is_held(&self) -> bool {
+        let state = self.state.lock();
+        state.held.is_some() || state.all_paused
+    }
+
+    pub fn pause_all(self: &Arc<Self>, pause: bool) {
+        self.change_settings(&json!({ "allPaused": pause }));
     }
 
     // ---------- every second ----------
 
-    async fn tick(&self) {
+    async fn tick(self: &Arc<Self>) {
         let mut failed = Vec::new();
         let mut astray = Vec::new();
         let save = {
@@ -717,7 +1257,9 @@ impl Engine {
             let (down, _) = state.speed();
             state.history.push_back(down);
             state.history.pop_front();
-            let mut changed = false;
+            let mut changed = self.count(&mut state);
+            self.limit(&mut state);
+            let rules = state.rules.clone();
             for entry in state.entries.values_mut() {
                 let Some(handle) = entry.handle().cloned() else { continue };
                 let stats = handle.stats();
@@ -729,14 +1271,29 @@ impl Engine {
                         failed.push(handle);
                         changed = true;
                     }
-                    TorrentStatsState::Live if entry.paused => astray.push((handle, true)),
-                    TorrentStatsState::Live => changed |= entry.note(&stats),
+                    TorrentStatsState::Live if entry.rests() => {
+                        entry.note(&stats);
+                        entry.uploaded_before += std::mem::take(&mut entry.uploaded_now);
+                        astray.push((handle, true));
+                        changed = true;
+                    }
+                    TorrentStatsState::Live => {
+                        changed |= entry.note(&stats);
+                        if stats.finished {
+                            entry.seeded_seconds += 1;
+                            if rules.is_seeded_enough(entry.uploaded_before + entry.uploaded_now, entry.length, entry.seeded_seconds / 60) {
+                                entry.paused = true;
+                                changed = true;
+                            }
+                        }
+                    }
                     // Pausing during the first check of the disk only takes effect later.
-                    TorrentStatsState::Paused | TorrentStatsState::Initializing { paused: true } if !entry.paused => astray.push((handle, false)),
+                    TorrentStatsState::Paused | TorrentStatsState::Initializing { paused: true } if !entry.rests() => astray.push((handle, false)),
                     _ => {}
                 }
             }
             state.changed |= changed;
+            self.arrange(&mut state);
             std::mem::take(&mut state.changed).then(|| state.to_json())
         };
         if !failed.is_empty() || !astray.is_empty() {
@@ -775,6 +1332,8 @@ impl Engine {
         let Some(saved) = read_json(&self.config.data.join("state.json")) else { return };
         self.change_settings(&saved["settings"]);
         let mut state = self.state.lock();
+        let total = |key: &str| saved["settings"][key].as_u64().unwrap_or(0);
+        (state.total_down, state.total_up) = (total("totalDown"), total("totalUp"));
         let text = |key: &str| saved["settings"]["folder"][key].as_str().unwrap_or("").to_owned();
         state.folder = Choice { id: text("id"), label: text("label") };
         for item in saved["torrents"].as_array().into_iter().flatten() {
@@ -791,6 +1350,13 @@ impl Engine {
                 length: number("length").unwrap_or(0.0) as u64,
                 progress: number("progress").unwrap_or(0.0).min(1.0),
                 folder: item["folder"].as_str().unwrap_or("").to_owned(),
+                only: item["only"].as_array().map(|only| only.iter().filter_map(|i| i.as_u64().map(|i| i as usize)).collect()),
+                choosing: item["choosing"].as_bool().unwrap_or(false),
+                order: number("order").map_or(0, |n| n as u64),
+                download_limit: clean(&item["downloadLimit"]),
+                upload_limit: clean(&item["uploadLimit"]),
+                uploaded_before: number("uploaded").map_or(0, |n| n as u64),
+                seeded_seconds: number("seeded").map_or(0, |n| n as u64),
                 // Lists from before there were copies don't mention them.
                 copy: item["copy"].as_u64().map(|n| n as u32).or_else(|| self.resume_file(hash, "bitv").exists().then_some(0)),
                 ..Default::default()
@@ -807,12 +1373,9 @@ impl Engine {
                 }
                 entry.learn(Arc::new(meta.as_copy(entry.copy.unwrap_or(0))));
             }
-            let paused = entry.paused;
             state.entries.insert(hash.to_owned(), entry);
-            if !paused {
-                self.run(&mut state, hash);
-            }
         }
+        self.arrange(&mut state);
     }
 
     /// Saves everything and stops.
@@ -846,11 +1409,41 @@ impl State {
                 "progress": e.progress,
                 "folder": e.folder,
                 "copy": e.copy,
+                "only": e.only,
+                "choosing": e.choosing,
+                "order": e.order,
+                "downloadLimit": e.download_limit,
+                "uploadLimit": e.upload_limit,
+                "uploaded": e.uploaded_before + e.uploaded_now,
+                "seeded": e.seeded_seconds,
             })
         }).collect();
         let folder = json!({ "id": self.folder.id, "label": self.folder.label });
-        json!({ "version": 1, "settings": { "downloadLimit": self.download_limit, "uploadLimit": self.upload_limit, "folder": folder }, "torrents": torrents })
+        let mut settings = self.rules.to_json();
+        settings["downloadLimit"] = json!(self.download_limit);
+        settings["uploadLimit"] = json!(self.upload_limit);
+        settings["folder"] = folder;
+        settings["allPaused"] = json!(self.all_paused);
+        settings["totalDown"] = json!(self.total_down);
+        settings["totalUp"] = json!(self.total_up);
+        json!({ "version": 1, "settings": settings, "torrents": torrents })
     }
+}
+
+/// A limit as the library wants it.
+fn rate(limit: i64) -> Option<NonZeroU32> {
+    NonZeroU32::new(match u32::try_from(limit) {
+        Ok(0) => 0,
+        Ok(limit) => limit.max(MIN_RATE),
+        Err(_) if limit > 0 => u32::MAX,
+        Err(_) => 0,
+    })
+}
+
+/// A limit as someone typed it. Anything odd means none.
+fn clean(v: &Value) -> i64 {
+    let n = v.as_f64().or_else(|| v.as_str()?.trim().parse().ok()).unwrap_or(-1.0);
+    if n > 0.0 && n < MAX_RATE { n as i64 } else { -1 }
 }
 
 async fn open_session(config: &Config, places: &Places, ipv4_only: bool) -> anyhow::Result<Arc<Session>> {

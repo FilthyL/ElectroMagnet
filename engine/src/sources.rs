@@ -4,7 +4,7 @@
 //! pulls out titles, sizes and links. There is no XML parser, so there are no
 //! entities, includes or external files to abuse. Only public https is used.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -17,10 +17,13 @@ use url::Url;
 use crate::auth::{read_json, write_private};
 use crate::http::{Ask, Http, Reply};
 use crate::meta::MAX_TORRENT_BYTES;
+use crate::search::words;
 use crate::text::{Checked, InputError, MAX_MAGNET_LENGTH, bad, display_name, hex, is_public_web};
 
 const MAX_SOURCES: usize = 20;
 const MAX_ITEMS: usize = 1000;
+const MAX_SEEN: usize = 5000;
+const MAX_NEWS: usize = 10; // from one source at a time
 const MAX_FEED_BYTES: usize = 4 * 1024 * 1024;
 const MAX_ITEM_LENGTH: usize = 100_000;
 const REMEMBER: Duration = Duration::from_secs(10 * 60);
@@ -211,6 +214,10 @@ struct Source {
     id: String,
     name: String,
     url: Url,
+    /// New items with all of these words are added by themselves. Empty for none.
+    follow: Vec<String>,
+    /// Items that were already there or already added.
+    seen: HashSet<String>,
 }
 
 #[derive(Default)]
@@ -238,7 +245,8 @@ impl Sources {
         let sources = saved.as_array().into_iter().flatten().filter_map(|s| {
             let url = public_https(s["url"].as_str()?, None)?;
             let name = s["name"].as_str().and_then(display_name).unwrap_or_else(|| host(&url));
-            Some(Source { id: short_hash(url.as_str()), name, url })
+            let list = |key: &str| s[key].as_array().into_iter().flatten().filter_map(|w| w.as_str().map(str::to_owned));
+            Some(Source { id: short_hash(url.as_str()), name, url, follow: list("follow").take(12).collect(), seen: list("seen").take(MAX_SEEN).collect() })
         });
         let state = State { sources: sources.take(MAX_SOURCES).collect(), ..Default::default() };
         Self { file, http, state: Mutex::new(state) }
@@ -246,7 +254,7 @@ impl Sources {
 
     fn save(&self, state: &State) -> Checked<()> {
         // Feed links can contain personal keys, so only the owner may read this.
-        let list: Vec<_> = state.sources.iter().map(|s| json!({ "name": s.name, "url": s.url.as_str() })).collect();
+        let list: Vec<_> = state.sources.iter().map(|s| json!({ "name": s.name, "url": s.url.as_str(), "follow": s.follow, "seen": s.seen })).collect();
         write_private(&self.file, json!(list).to_string().as_bytes()).map_err(|_| InputError::new(500, "Could not save your sources."))
     }
 
@@ -286,7 +294,7 @@ impl Sources {
         if items.is_empty() {
             return Err(bad(NO_FEED));
         }
-        let source = Source { id: short_hash(url.as_str()), name: name.unwrap_or_else(|| host(&url)), url };
+        let source = Source { id: short_hash(url.as_str()), name: name.unwrap_or_else(|| host(&url)), url, follow: vec![], seen: Default::default() };
         let mut state = self.state.lock();
         if state.sources.iter().any(|s| s.id == source.id) {
             return Err(InputError::new(409, "You already added that source."));
@@ -333,6 +341,49 @@ impl Sources {
         futures::future::join_all(searches).await.concat()
     }
 
+    /// Adds new items by themselves from now on, if their title has all of these
+    /// words. What is there already isn't added. No words turn it off.
+    pub fn follow(&self, id: &str, text: &str) -> Checked<Value> {
+        let mut state = self.state.lock();
+        let there: HashSet<_> = state.recent.get(id).map(|(_, items)| items.iter().map(|i| i.id.clone()).collect()).unwrap_or_default();
+        let source = state.sources.iter_mut().find(|s| s.id == id).ok_or_else(|| InputError::new(404, "No such source."))?;
+        source.follow = words(text);
+        source.seen = there;
+        let shown = shown(source);
+        self.save(&state)?;
+        Ok(shown)
+    }
+
+    /// New items of the sources that are followed. A source that was never
+    /// looked at since following began only has its present items noted.
+    pub async fn news(&self) -> Vec<(String, String)> {
+        let followed: Vec<_> = self.state.lock().sources.iter().filter(|s| !s.follow.is_empty()).cloned().collect();
+        let mut news = Vec::new();
+        for source in followed {
+            self.state.lock().recent.remove(&source.id);
+            let Ok(items) = self.items(&source).await else { continue };
+            let mut state = self.state.lock();
+            let Some(kept) = state.sources.iter_mut().find(|s| s.id == source.id && s.follow == source.follow) else { continue };
+            let first = kept.seen.is_empty();
+            let fresh = items.iter().filter(|i| !kept.seen.contains(&i.id)).filter(|i| {
+                let title = i.title.to_lowercase();
+                !first && kept.follow.iter().all(|w| title.contains(w.as_str()))
+            });
+            news.extend(fresh.take(MAX_NEWS).map(|i| (source.id.clone(), i.id.clone())));
+            // Feeds only list the latest, so older ones needn't be remembered.
+            kept.seen = items.iter().map(|i| i.id.clone()).collect();
+            let _ = self.save(&state);
+        }
+        news
+    }
+
+    /// A .torrent file somewhere on the public web.
+    pub async fn torrent_at(&self, link: &str) -> Checked<Vec<u8>> {
+        let url = public_https(link, None).ok_or_else(|| bad("Use a full https link to a .torrent file, or a magnet link."))?;
+        let file = self.get(&url, MAX_TORRENT_BYTES).await?.body;
+        if file.first() == Some(&b'd') { Ok(file) } else { Err(bad("That link doesn’t lead to a .torrent file.")) }
+    }
+
     /// The magnet link or the .torrent file of a result.
     pub async fn fetch(&self, source: &str, item: &str) -> Checked<Found> {
         let gone = || InputError::new(404, "That result is gone. Search again.");
@@ -352,7 +403,7 @@ fn host(url: &Url) -> String {
 }
 
 fn shown(source: &Source) -> Value {
-    json!({ "id": source.id, "name": source.name, "host": host(&source.url) })
+    json!({ "id": source.id, "name": source.name, "host": host(&source.url), "follow": source.follow.join(" ") })
 }
 
 /// The feed a web page announces, if any.

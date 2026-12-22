@@ -12,7 +12,10 @@ import android.app.Activity;
 import android.app.Application;
 import android.content.Context;
 import android.content.Intent;
+import android.net.ConnectivityManager;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
+import android.os.BatteryManager;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.provider.Settings;
@@ -30,6 +33,7 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowNetworkCapabilities;
 import org.robolectric.shadows.ShadowPowerManager;
 import org.robolectric.shadows.ShadowToast;
 
@@ -231,6 +235,69 @@ public class MainActivityTest {
 
         shadowOf(web).getWebViewClient().shouldOverrideUrlLoading(web, request("electromagnet-folder:normal"));
         assertEquals(" ", chosen.get(1));
+    }
+
+    @Test
+    public void rulesAboutThePhoneAreFollowed() throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        ConnectivityManager networks = app.getSystemService(ConnectivityManager.class);
+        NetworkCapabilities now = ShadowNetworkCapabilities.newInstance();
+        shadowOf(networks).setNetworkCapabilities(networks.getActiveNetwork(), now);
+        shadowOf(now).addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR);
+        assertEquals("", PhoneRules.reason(app, new JSONObject()));
+        assertEquals("wifi", PhoneRules.reason(app, new JSONObject("{\"wifiOnly\":true}")));
+        assertEquals("vpn", PhoneRules.reason(app, new JSONObject("{\"vpnOnly\":true,\"wifiOnly\":true}")));
+        shadowOf(now).addTransportType(NetworkCapabilities.TRANSPORT_WIFI);
+        assertEquals("", PhoneRules.reason(app, new JSONObject("{\"wifiOnly\":true}")));
+        assertEquals("vpn", PhoneRules.reason(app, new JSONObject("{\"vpnOnly\":true}")));
+        shadowOf(now).addTransportType(NetworkCapabilities.TRANSPORT_VPN);
+        assertEquals("", PhoneRules.reason(app, new JSONObject("{\"vpnOnly\":true,\"wifiOnly\":true}")));
+        assertEquals("new connections stay inside it", networks.getActiveNetwork(), networks.getBoundNetworkForProcess());
+        PhoneRules.reason(app, new JSONObject());
+        assertNull(networks.getBoundNetworkForProcess());
+
+        BatteryManager battery = app.getSystemService(BatteryManager.class);
+        shadowOf(battery).setIsCharging(false);
+        shadowOf(battery).setIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY, 15);
+        assertEquals("charging", PhoneRules.reason(app, new JSONObject("{\"chargingOnly\":true}")));
+        assertEquals("battery", PhoneRules.reason(app, new JSONObject("{\"batterySaver\":true}")));
+        shadowOf(battery).setIsCharging(true);
+        assertEquals("", PhoneRules.reason(app, new JSONObject("{\"batterySaver\":true,\"chargingOnly\":true}")));
+    }
+
+    @Test
+    public void theNotificationCanPauseAndWaitsForWifi() throws Exception {
+        List<String> told = new ArrayList<>();
+        Engine.holder = reason -> told.add("hold " + reason);
+        Engine.pauser = pause -> told.add("pause " + pause);
+        Engine.activity = () -> told.isEmpty()
+                ? "{\"downloading\":1,\"speed\":0,\"done\":null,\"held\":null,\"rules\":{\"vpnOnly\":true}}"
+                : "{\"downloading\":0,\"waiting\":1,\"speed\":0,\"done\":null,\"held\":\"vpn\",\"rules\":{\"vpnOnly\":true}}";
+        DownloadService.appVisible = false;
+        DownloadService s = Robolectric.buildService(DownloadService.class).create().get();
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3));
+        assertEquals(List.of("hold vpn"), told);
+        android.app.Notification shown = shadowOf(s).getLastForegroundNotification();
+        assertEquals(s.getString(R.string.waiting_vpn), shown.extras.getString(android.app.Notification.EXTRA_TITLE));
+        assertFalse("the phone may sleep", ShadowPowerManager.getLatestWakeLock() != null && ShadowPowerManager.getLatestWakeLock().isHeld());
+        assertTrue("it goes on after the phone restarts", DownloadService.wasDownloading(s));
+        s.onStartCommand(shadowOf(shown.actions[0].actionIntent).getSavedIntent(), 0, 1);
+        assertEquals("pause true", told.get(1));
+    }
+
+    @Test
+    public void onlyTheListAndTorrentFilesCanBeSaved() throws Exception {
+        MainActivity a = openReady(new Intent(Intent.ACTION_MAIN));
+        WebView web = a.findViewById(R.id.web);
+        while (shadowOf(a).getNextStartedActivity() != null) { /* such as the question about notifications */ }
+        for (String bad : new String[]{"settings\nx", "../secret\nx", "backup", "torrents/x/torrent\nx"}) {
+            shadowOf(web).getWebViewClient().shouldOverrideUrlLoading(web, request("electromagnet-save:" + Uri.encode(bad)));
+            assertNull(bad, shadowOf(a).getNextStartedActivity());
+        }
+        shadowOf(web).getWebViewClient().shouldOverrideUrlLoading(web, request("electromagnet-save:" + Uri.encode("backup\nMy list.json")));
+        Intent save = shadowOf(a).getNextStartedActivity();
+        assertEquals(Intent.ACTION_CREATE_DOCUMENT, save.getAction());
+        assertEquals("My list.json", save.getStringExtra(Intent.EXTRA_TITLE));
     }
 
     @Test

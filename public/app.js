@@ -21,8 +21,10 @@
   // ---------- icons (static, trusted) ----------
   // Parts: s = stroked line, f = solid fill
   const ICONS = {
+    tools: [['s', 'M4 7h16M7 12h10M10 17h4']],
     settings: [['s', 'M4 8h9M19 8h1M4 16h1M11 16h9'], ['s', 'M16 5.6a2.4 2.4 0 1 1 0 4.8 2.4 2.4 0 0 1 0-4.8zM8 13.6a2.4 2.4 0 1 1 0 4.8 2.4 2.4 0 0 1 0-4.8z']],
     plus: [['s', 'M12 5v14M5 12h14']],
+    up: [['s', 'M12 20V5M5.5 11.5L12 5l6.5 6.5']],
     search: [['s', 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5L20 20']],
     link: [['s', 'M10 14a4 4 0 0 0 5.7 0l3.3-3.3a4 4 0 0 0-5.7-5.7L12 6.3M14 10a4 4 0 0 0-5.7 0L5 13.3a4 4 0 0 0 5.7 5.7l1.3-1.3']],
     out: [['s', 'M14 5h5v5M19 5l-8 8M17 14v3.5A1.5 1.5 0 0 1 15.5 19h-9A1.5 1.5 0 0 1 5 17.5v-9A1.5 1.5 0 0 1 6.5 7H10']],
@@ -192,9 +194,9 @@
   function closeSheet (silent) {
     if (!openSheetEl) return
     openSheetEl.hidden = true
-    if (openSheetEl.id === 'sheet-detail') detailHash = null
+    if (openSheetEl.id === 'sheet-detail') { detailHash = null; choosing = null }
     // These two open from another sheet, so closing them goes back there.
-    const back = !silent && { 'sheet-sources': 'sheet-add', 'sheet-licences': 'sheet-settings' }[openSheetEl.id]
+    const back = !silent && { 'sheet-sources': 'sheet-add', 'sheet-licences': 'sheet-settings', 'sheet-people': 'sheet-detail', 'sheet-more': detailHash ? 'sheet-detail' : null }[openSheetEl.id]
     openSheetEl = null
     $('#scrim').hidden = true
     document.body.classList.remove('locked')
@@ -289,8 +291,8 @@
 
   // ---------- list ----------
   let torrents = []
-  const isRunning = t => t.status === 'downloading' || t.status === 'seeding' || t.status === 'metadata'
-  const isReady = t => t.status === 'seeding' || (t.status === 'paused' && t.progress >= 1)
+  const isRunning = t => ['downloading', 'seeding', 'metadata', 'waiting'].includes(t.status)
+  const isReady = t => t.status === 'seeding' || (t.progress >= 1 && ['paused', 'waiting', 'moving'].includes(t.status))
   const isBlocked = t => t.status === 'error' && /^Blocked/.test(t.error || '')
 
   function svgEl (tag, attrs) {
@@ -324,11 +326,11 @@
       note: h('div', { class: 'row-note' })
     }
     refs.toggle = h('button', { class: 'row-toggle', type: 'button', onclick: () => togglePause(refs.t) }, h('span'))
-    refs.el = h('li', { class: 'row' },
-      h('button', { class: 'row-main', type: 'button', onclick: () => openDetail(refs.t) },
-        refs.cover, h('span', { class: 'row-text' }, refs.title, refs.sub, refs.strip, refs.note)),
-      refs.toggle)
-    onHold(refs.el, () => openMenu(refs.t))
+    refs.main = h('button', { class: 'row-main', type: 'button', onclick: () => picked ? pick(refs.t) : openDetail(refs.t) },
+      h('span', { class: 'row-check', 'aria-hidden': 'true' }, icon('check')),
+      refs.cover, h('span', { class: 'row-text' }, refs.title, refs.sub, refs.strip, refs.note))
+    refs.el = h('li', { class: 'row' }, refs.main, refs.toggle)
+    onHold(refs.el, () => picked ? pick(refs.t) : openMenu(refs.t))
     return refs
   }
 
@@ -384,8 +386,15 @@
   const ratio = t => t.ratio == null ? null : `ratio ${t.ratio.toFixed(2)}`
   const join = (...parts) => parts.filter(Boolean).join(' · ')
 
+  const WAITS = {
+    turn: 'Waiting for its turn', all: 'Everything is paused', wifi: 'Waiting for Wi-Fi',
+    vpn: 'Waiting for the VPN', charging: 'Waiting for the charger', battery: 'Waiting because the battery is low'
+  }
   function rowText (t) {
     switch (t.status) {
+      case 'waiting': return [WAITS[t.waitingFor] || 'Waiting', isReady(t) || !t.length ? bytes(t.length) : `${pct(t.progress)} · ${amount(t.downloaded, t.length)}`]
+      case 'choosing': return ['Tap to choose the files', bytes(t.length)]
+      case 'moving': return [`Moving to the other folder · ${pct(t.moving || 0)}`, bytes(t.length)]
       case 'error': return [t.error || 'Something went wrong', '']
       case 'metadata': return ['Fetching metadata', t.peers ? `From ${count(t.peers, 'peer')}` : 'Looking for peers']
       case 'paused': return [isReady(t) ? `Complete · ${bytes(t.length)}` : '', isReady(t) ? '' : `${pct(t.progress)} · ${amount(t.downloaded, t.length)}`]
@@ -404,7 +413,7 @@
     refs.note.textContent = note
     refs.sub.hidden = !sub
     refs.note.hidden = !note
-    refs.strip.style.display = t.status === 'downloading' || (t.status === 'paused' && !isReady(t)) ? '' : 'none'
+    refs.strip.style.display = t.status === 'downloading' || (['paused', 'waiting'].includes(t.status) && !isReady(t)) ? '' : 'none'
     updateStrip(refs.strip, t)
     updateCover(refs.cover, t)
     const glyph = isRunning(t) ? 'pause' : t.status === 'error' ? 'retry' : 'play'
@@ -413,7 +422,10 @@
       refs.toggle.firstChild.replaceChildren(icon(glyph))
     }
     refs.toggle.setAttribute('aria-label', `${isRunning(t) ? 'Pause' : 'Resume'} ${title}`)
-    refs.toggle.hidden = isBlocked(t)
+    refs.toggle.hidden = isBlocked(t) || t.status === 'choosing' || t.status === 'moving' || Boolean(picked)
+    refs.el.classList.toggle('is-picking', Boolean(picked))
+    refs.el.classList.toggle('is-picked', Boolean(picked && picked.has(t.infoHash)))
+    refs.main.setAttribute('aria-pressed', String(Boolean(picked && picked.has(t.infoHash))))
   }
 
   // Keeps existing elements in place so taps, images and animations survive a refresh.
@@ -434,18 +446,111 @@
     }
   }
   const SECTIONS = [
-    ['#downloading', t => t.status === 'downloading' || t.status === 'metadata' || t.status === 'error'],
+    ['#downloading', t => ['downloading', 'metadata', 'error', 'choosing', 'moving'].includes(t.status)],
+    ['#waiting', t => t.status === 'waiting'],
     ['#seeding', t => t.status === 'seeding'],
     ['#paused', t => t.status === 'paused']
   ].map(([sel, belongs]) => ({ list: $(sel), belongs, render: keyedList($(sel), buildRow, updateRow) }))
 
   function renderList () {
     for (const { list, belongs, render } of SECTIONS) {
-      const wanted = torrents.filter(belongs).sort((a, b) => (a.status === 'metadata') - (b.status === 'metadata'))
+      const wanted = torrents.filter(t => belongs(t) && isShown(t)).sort((a, b) => SORTS[view.sort](a, b) || a.addedAt - b.addedAt)
       render(wanted)
       list.parentElement.hidden = wanted.length === 0
     }
+    const none = torrents.length > 0 && !torrents.some(isShown)
+    const parts = [view.find && `“${view.find}”`, view.kind !== 'all' && $(`#tools-kind [data-show="${view.kind}"]`).textContent]
+    $('#view-note').hidden = !parts.some(Boolean)
+    $('#view-note').textContent = `${none ? 'Nothing for' : 'Showing'} ${parts.filter(Boolean).join(', ')}. Tap to show all.`
   }
+
+  // ---------- sorting, filtering, selecting ----------
+  const view = { find: '', kind: 'all', sort: 'queue' }
+  try { view.sort = localStorage.getItem('sort') || 'queue' } catch {}
+  const SORTS = {
+    queue: (a, b) => (a.status === 'metadata') - (b.status === 'metadata') || a.order - b.order,
+    new: (a, b) => b.addedAt - a.addedAt,
+    name: (a, b) => parseName(a.name).title.localeCompare(parseName(b.name).title, undefined, { numeric: true }),
+    progress: (a, b) => b.progress - a.progress,
+    speed: (a, b) => (b.downloadSpeed + b.uploadSpeed) - (a.downloadSpeed + a.uploadSpeed),
+    size: (a, b) => b.length - a.length
+  }
+  if (!SORTS[view.sort]) view.sort = 'queue'
+  function isShown (t) {
+    if (view.kind === 'other' ? ['video', 'audio', 'book', 'game'].includes(t.kind) : view.kind !== 'all' && t.kind !== view.kind) return false
+    const name = `${t.name} ${parseName(t.name).title}`.toLowerCase()
+    return view.find.toLowerCase().split(/\s+/).every(w => name.includes(w))
+  }
+  $('#open-tools').addEventListener('click', () => {
+    $('#tools-find').value = view.find
+    $('#tools-sort').value = view.sort
+    setButton($('#tools-pause'), allPaused ? 'play' : 'pause', allPaused ? 'Resume everything' : 'Pause everything')
+    setButton($('#tools-select'), 'check', 'Select several')
+    openSheet('sheet-tools')
+  })
+  $('#tools-find').addEventListener('input', e => { view.find = e.target.value.trim(); renderList() })
+  $('#tools-find').addEventListener('keydown', e => {
+    if (e.key !== 'Enter') return
+    e.preventDefault()
+    closeSheet()
+  })
+  $('#tools-sort').addEventListener('change', e => {
+    view.sort = e.target.value
+    try { localStorage.setItem('sort', view.sort) } catch {}
+    renderList()
+  })
+  function showKind (kind) {
+    view.kind = kind
+    for (const b of $('#tools-kind').children) b.setAttribute('aria-pressed', String(b.dataset.show === kind))
+    renderList()
+  }
+  $('#tools-kind').addEventListener('click', e => {
+    const chosen = e.target.closest('[data-show]')
+    if (chosen) showKind(chosen.dataset.show)
+  })
+  $('#view-note').addEventListener('click', () => { view.find = ''; showKind('all') })
+
+  let allPaused = false
+  $('#tools-pause').addEventListener('click', async () => {
+    closeSheet()
+    await act(() => api('/api/settings', { method: 'POST', json: { allPaused: !allPaused } }))
+    refresh()
+  })
+  /** Does something and says so if it fails. */
+  async function act (what) {
+    try { return await what() } catch (e) { if (e.status !== 401) toast(e.message, 'err') }
+  }
+
+  let picked = null // the info hashes, while selecting
+  function pick (t) {
+    if (!picked.delete(t.infoHash)) picked.add(t.infoHash)
+    showPicked()
+  }
+  function showPicked () {
+    $('#open-add').hidden = Boolean(picked)
+    $('#picked').hidden = !picked
+    if (picked) {
+      $('#picked-count').textContent = picked.size ? `${picked.size} selected` : 'Tap torrents to select'
+      for (const id of ['resume', 'pause', 'remove']) $(`#picked-${id}`).disabled = !picked.size
+    }
+    renderList()
+  }
+  $('#tools-select').addEventListener('click', () => { closeSheet(); picked = new Set(); showPicked() })
+  $('#picked-done').addEventListener('click', () => { picked = null; showPicked() })
+  async function withPicked (what) {
+    const hashes = [...picked]
+    picked = null
+    await act(async () => { for (const hash of hashes) await api(`/api/torrents/${hash}${what.path || ''}`, { method: what.method }) })
+    showPicked()
+    refresh()
+  }
+  $('#picked-resume').addEventListener('click', () => withPicked({ path: '/resume', method: 'POST' }))
+  $('#picked-pause').addEventListener('click', () => withPicked({ path: '/pause', method: 'POST' }))
+  $('#picked-remove').addEventListener('click', () => {
+    removeTarget = null
+    $('#remove-name').textContent = count(picked.size, 'torrent')
+    openSheet('sheet-remove')
+  })
 
   // ---------- hero ----------
   function renderHero (stats) {
@@ -465,6 +570,9 @@
       [number, sub] = ['Finding peers', 'Fetching metadata. This can take a minute.']
     } else if (seeding) {
       [number, sub] = ['Seeding', join(up, count(peers, 'peer'))]
+    } else if (torrents.some(t => t.status === 'waiting')) {
+      const why = torrents.find(t => t.status === 'waiting').waitingFor
+      ;[number, sub] = [why === 'all' ? 'Paused' : 'Waiting', WAITS[why]]
     } else if (torrents.length) {
       [number, sub] = ['Paused', `${count(torrents.length, 'torrent')} stopped`]
     } else {
@@ -497,6 +605,7 @@
     try {
       const data = await api('/api/torrents')
       torrents = data.torrents
+      allPaused = Boolean(data.stats.allPaused)
       renderHero(data.stats)
       renderList()
       if (detailHash) await refreshDetail()
@@ -539,7 +648,7 @@
   // One box: a magnet link is added, anything else is a search.
   const fileInput = $('#add-file')
   const addInput = $('#add-magnet')
-  const isMagnet = text => /^magnet:/i.test(text.trim())
+  const isMagnet = text => /^(magnet:|https:\/\/\S+\.\S)/i.test(text.trim())
   let kind = 'all'
   let searchTimer = null
   let searchRun = 0
@@ -554,6 +663,8 @@
     $('#file-pick').hidden = !file && text !== ''
     $('#open-sources').hidden = ready || text !== ''
     $('#add-submit').hidden = !ready
+    $('#add-choose').hidden = !ready
+    $('#open-create').hidden = ready || text !== ''
     $('#kinds').hidden = ready
     $('#search-note').hidden = ready
     $('#results').hidden = ready
@@ -631,9 +742,10 @@
   }
 
   // ---------- sources ----------
-  function sourceRow (name, note, onRemove) {
+  function sourceRow (name, note, onRemove, onFollow) {
+    const info = [h('div', { class: 'file-name', text: name }), h('div', { class: 'file-meta', text: note })]
     return h('li', { class: 'file' },
-      h('div', { class: 'file-info' }, h('div', { class: 'file-name', text: name }), h('div', { class: 'file-meta', text: note })),
+      onFollow ? h('button', { class: 'file-info', type: 'button', onclick: onFollow }, ...info) : h('div', { class: 'file-info' }, ...info),
       onRemove && h('button', { class: 'file-button', type: 'button', 'aria-label': `Remove ${name}`, onclick: onRemove }, icon('close')))
   }
   async function showSources () {
@@ -641,7 +753,7 @@
       const { sources } = await api('/api/sources')
       $('#source-list').replaceChildren(
         sourceRow('Internet Archive', 'Built in'),
-        ...sources.map(s => sourceRow(s.name, s.host, async () => {
+        ...sources.map(s => sourceRow(s.name, s.follow ? `Adds what matches “${s.follow}” by itself` : `${s.host} · tap to follow`, async () => {
           try {
             await api(`/api/sources/${s.id}`, { method: 'DELETE' })
             shownSearch = ''
@@ -649,10 +761,25 @@
             if (e.status !== 401) toast(e.message, 'err')
           }
           showSources()
-        })))
+        }, () => followSource(s))))
     } catch (e) {
       if (e.status !== 401) toast(e.message, 'err')
     }
+  }
+  /** New items with these words are downloaded without asking. */
+  function followSource (s) {
+    const input = h('input', { type: 'text', value: s.follow, placeholder: 'Words the title must have', maxlength: '200', 'aria-label': `Words to follow in ${s.name}` })
+    const form = h('form', { class: 'follow' }, h('div', { class: 'paste' }, icon('search'), input), h('button', { class: 'secondary', type: 'submit', text: 'Follow' }))
+    form.addEventListener('submit', async e => {
+      e.preventDefault()
+      const saved = await act(() => api(`/api/sources/${s.id}`, { method: 'POST', json: { words: input.value } }))
+      if (saved) toast(saved.follow ? 'New ones will be added by themselves' : 'No longer followed', 'ok')
+      showSources()
+    })
+    const row = [...$('#source-list').children].find(li => li.firstChild.contains(document.activeElement))
+    if (row) row.after(form)
+    else $('#source-list').append(form)
+    input.focus()
   }
   $('#open-sources').addEventListener('click', () => {
     $('#source-error').textContent = ''
@@ -736,21 +863,23 @@
     }
     submit.disabled = true
     try {
+      const choose = $('#add-choose-on').checked ? '?choose=1' : ''
       let added
       if (file) {
         if (file.size > 10 * 1024 * 1024) throw new Error('That .torrent file is too large.')
-        added = await api('/api/torrents', {
+        added = await api(`/api/torrents${choose}`, {
           method: 'POST',
           body: await file.arrayBuffer(),
           headers: { 'Content-Type': 'application/x-bittorrent' }
         })
       } else {
-        added = await api('/api/torrents', { method: 'POST', json: { magnet } })
+        added = await api(`/api/torrents${choose}`, { method: 'POST', json: { magnet } })
       }
       $('#add-form').reset()
       updateAdd()
       closeSheet()
-      toast(`Added ${parseName(added.name).title}`, 'ok')
+      if (choose) openDetail(added)
+      else toast(`Added ${parseName(added.name).title}`, 'ok')
       refresh()
     } catch (e2) {
       if (e2.status !== 401) err.textContent = e2.message
@@ -759,7 +888,28 @@
     }
   })
 
+  // Makes a torrent of a file, which the engine then shares.
+  $('#open-create').addEventListener('click', () => $('#create-file').click())
+  $('#create-file').addEventListener('change', async e => {
+    const file = e.target.files[0]
+    if (!file) return
+    const button = $('#open-create')
+    button.disabled = true
+    button.firstChild.textContent = 'Preparing…'
+    await act(async () => {
+      const made = await api(`/api/create?${new URLSearchParams({ name: file.name })}`, { method: 'POST', body: file, headers: { 'Content-Type': 'application/octet-stream' } })
+      closeSheet()
+      openDetail(made)
+      toast('Ready. Share its magnet link with others', 'ok')
+    })
+    e.target.value = ''
+    button.disabled = false
+    button.firstChild.textContent = 'Share a file of your own'
+    refresh()
+  })
+
   // ---------- detail ----------
+  let choosing = null // the files ticked so far, while choosing
   let detailHash = null
   let detail = null
   const detailCover = buildCover()
@@ -768,6 +918,7 @@
   function openDetail (t) {
     detailHash = t.infoHash
     detail = null
+    choosing = null
     $('#detail-files').replaceChildren()
     renderedFilesFor = null
     openSheet('sheet-detail')
@@ -804,7 +955,8 @@
     errBox.hidden = !d.error
     errBox.textContent = d.error || ''
 
-    $('#detail-progress').hidden = done || d.status === 'metadata'
+    $('#detail-progress').hidden = done || d.status === 'metadata' || d.status === 'choosing'
+    $('#detail-swarm').hidden = d.status === 'choosing'
     $('#detail-percent').textContent = pct(d.progress)
     $('#detail-amount').textContent = amount(d.downloaded, d.length)
     $('#detail-left').textContent = d.status === 'paused' ? 'Paused' : eta(d.eta)
@@ -830,7 +982,11 @@
     if (d.status === 'seeding') setButton(toggle, 'pause', 'Stop seeding')
     else if (isRunning(d)) setButton(toggle, 'pause', 'Pause')
     else setButton(toggle, d.status === 'error' ? 'retry' : 'play', d.status === 'error' ? 'Try again' : 'Resume')
-    toggle.hidden = isBlocked(d)
+    toggle.hidden = isBlocked(d) || d.status === 'choosing' || d.status === 'moving'
+    if (d.status === 'choosing' && !choosing && files.length) choosing = new Set(files.filter(f => f.wanted).map(f => f.index))
+    $('#files-choose').hidden = files.length < 2 || d.status === 'choosing' || d.status === 'metadata' || d.status === 'moving'
+    $('#files-choose').textContent = choosing ? 'Cancel' : 'Choose'
+    showChosen(files)
 
     const info = [
       ['Added', new Date(d.addedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'long' })],
@@ -847,8 +1003,8 @@
       renderedFilesFor = null
       return
     }
-    const canOpen = isRunning(d) && d.status !== 'metadata'
-    const key = `${d.infoHash}:${files.length}:${canOpen}`
+    const canOpen = isRunning(d) && d.status !== 'metadata' && d.status !== 'waiting'
+    const key = `${d.infoHash}:${files.length}:${canOpen}:${Boolean(choosing)}`
     const LIMIT = 400
     if (renderedFilesFor !== key) {
       renderedFilesFor = key
@@ -866,7 +1022,8 @@
       if (!row || !row._meta) return
       const complete = f.progress >= 1
       row.classList.toggle('is-waiting', !complete)
-      row._meta.textContent = f.progress == null || complete ? bytes(f.length) : amount(f.progress * f.length, f.length)
+      row.classList.toggle('is-unwanted', !choosing && f.wanted === false)
+      row._meta.textContent = !choosing && f.wanted === false ? `${bytes(f.length)} · not downloaded` : f.progress == null || complete ? bytes(f.length) : amount(f.progress * f.length, f.length)
     })
   }
 
@@ -889,7 +1046,7 @@
     let best = null
     for (const f of d.files || []) {
       const kind = mediaKind(f.name)
-      if (kind && (!best || f.length > best.length)) best = { ...f, kind }
+      if (kind && f.wanted !== false && (!best || f.length > best.length)) best = { ...f, kind }
     }
     return best
   }
@@ -906,7 +1063,20 @@
     const li = h('li', { class: 'file' },
       h('div', { class: 'file-info' }, h('div', { class: 'file-name', text: shownPath || f.name }), meta))
     li._meta = meta
-    if (canOpen) {
+    if (choosing) {
+      const box = h('input', { type: 'checkbox', 'aria-label': f.name })
+      box.checked = choosing.has(f.index)
+      box.addEventListener('change', () => {
+        if (box.checked) choosing.add(f.index)
+        else choosing.delete(f.index)
+        showChosen(d.files)
+      })
+      const label = h('label', { class: 'file switch' }, ...li.childNodes, box)
+      const row = h('li', {}, label)
+      row._meta = meta
+      return row
+    }
+    if (canOpen && f.wanted !== false) {
       const kind = mediaKind(f.name)
       if (kind) {
         li.append(h('button', {
@@ -922,6 +1092,110 @@
         : h('a', { class: 'file-button', href: `${fileUrl(d, f)}?download=1`, download: '', 'aria-label': `Save ${f.name}` }, icon('save')))
     }
     return li
+  }
+
+  function showChosen (files) {
+    const button = $('#files-save')
+    button.hidden = !choosing
+    if (!choosing) return
+    const size = files.filter(f => choosing.has(f.index)).reduce((sum, f) => sum + f.length, 0)
+    button.textContent = choosing.size ? `Download ${choosing.size === files.length ? 'all' : count(choosing.size, 'file')} · ${bytes(size)}` : 'Choose at least one file'
+    button.disabled = !choosing.size
+  }
+  function redrawFiles () {
+    renderedFilesFor = null
+    if (detail) renderDetail(detail)
+  }
+  $('#files-choose').addEventListener('click', () => {
+    choosing = choosing ? null : new Set(detail.files.filter(f => f.wanted).map(f => f.index))
+    redrawFiles()
+  })
+  $('#files-save').addEventListener('click', async () => {
+    const wanted = [...choosing]
+    const done = await act(() => api(`/api/torrents/${detail.infoHash}/files`, { method: 'POST', json: { wanted } }))
+    if (!done) return
+    choosing = null
+    renderedFilesFor = null
+    refreshDetail()
+  })
+
+  // ---------- trackers and peers ----------
+  const fact = (title, note) => h('li', { class: 'file' }, h('div', { class: 'file-info' }, h('div', { class: 'file-name', text: title }), h('div', { class: 'file-meta', text: note })))
+  function showTrackers ({ trackers, private: isPrivate }) {
+    $('#tracker-list').replaceChildren(...trackers.map(t => {
+      let name = t.address
+      try { name = new URL(t.address.replace(/^udp:/, 'http:')).hostname } catch {}
+      return fact(name, join(t.seeds == null ? 'No answer yet' : `${count(t.seeds, 'seed')}, ${count(t.leechers, 'peer')}`, t.own ? null : 'Added by the app'))
+    }), ...(isPrivate ? [fact('Private torrent', 'Only its own trackers are asked')] : trackers.length ? [] : [fact('No trackers', 'People are found without them')]))
+  }
+  async function showPeople () {
+    const at = detail && `/api/torrents/${detail.infoHash}`
+    if (!at) return
+    await act(async () => {
+      const [trackers, { peers }] = await Promise.all([api(`${at}/trackers`), api(`${at}/peers`)])
+      showTrackers(trackers)
+      $('#peer-list').replaceChildren(...(peers.length
+        ? peers.slice(0, 200).map(p => fact(p.client || p.address, join(p.client && p.address, `↓ ${bytes(p.down)}`, p.up ? `↑ ${bytes(p.up)}` : null)))
+        : [fact('Nobody yet', 'New people are looked for all the time')]))
+    })
+  }
+  $('#detail-people').addEventListener('click', () => { openSheet('sheet-people'); showPeople() })
+  $('#tracker-form').addEventListener('submit', e => {
+    e.preventDefault()
+    const trackers = $('#tracker-new').value.trim()
+    if (!trackers) return
+    act(async () => {
+      showTrackers(await api(`/api/torrents/${detail.infoHash}/trackers`, { method: 'POST', json: { trackers } }))
+      $('#tracker-form').reset()
+    })
+  })
+  $('#ask-again').addEventListener('click', () => act(async () => {
+    await api(`/api/torrents/${detail.infoHash}/announce`, { method: 'POST' })
+    toast('Asking everyone again', 'ok')
+    setTimeout(showPeople, 3000)
+  }))
+
+  // ---------- more about one torrent ----------
+  let moreFor = null
+  setButton($('#more-recheck'), 'retry', 'Check the files again')
+  setButton($('#more-torrent'), 'save', 'Save the .torrent file')
+  async function openMore (t) {
+    moreFor = t
+    openSheet('sheet-more')
+    await act(async () => {
+      const [d, s] = await Promise.all([api(`/api/torrents/${t.infoHash}`), api('/api/settings')])
+      $('#more-name').value = d.name
+      $('#more-down').value = d.downloadLimit > 0 ? Math.round(d.downloadLimit / 1024) : ''
+      $('#more-up').value = d.uploadLimit > 0 ? Math.round(d.uploadLimit / 1024) : ''
+      setButton($('#more-move'), 'out', `Move to ${onPhone ? place(s) : 'the chosen folder'}`)
+      $('#more-move').hidden = !onPhone || Boolean(d.folder) === s.ownFolder
+      $('#more-torrent').hidden = !d.files.length
+      $('#more-torrent').href = saveLink(`torrents/${d.infoHash}/torrent`, `${parseName(d.name).title}.torrent`)
+    })
+  }
+  // In the app, the phone asks where to save it. In a browser it is an ordinary download.
+  const saveLink = (path, name) => onPhone ? `electromagnet-save:${encodeURIComponent(`${path}\n${name}`)}` : `/api/${path}`
+  $('#detail-more').addEventListener('click', () => detail && openMore(detail))
+  $('#more-form').addEventListener('submit', async e => {
+    e.preventDefault()
+    const at = `/api/torrents/${moreFor.infoHash}`
+    const done = await act(async () => {
+      await api(`${at}/name`, { method: 'POST', json: { name: $('#more-name').value } })
+      return api(`${at}/limits`, { method: 'POST', json: { downloadLimit: toBytes($('#more-down').value), uploadLimit: toBytes($('#more-up').value) } })
+    })
+    if (!done) return
+    closeSheet()
+    toast('Saved', 'ok')
+    refresh()
+  })
+  for (const [id, path, said] of [['recheck', 'recheck', 'Checking the files'], ['move', 'move', 'Moving the files']]) {
+    $(`#more-${id}`).addEventListener('click', async () => {
+      const done = await act(() => api(`/api/torrents/${moreFor.infoHash}/${path}`, { method: 'POST' }))
+      if (!done) return
+      closeSheet()
+      toast(said, 'ok')
+      refresh()
+    })
   }
 
   $('#detail-open').addEventListener('click', () => {
@@ -959,6 +1233,8 @@
   $('#menu-cover').append(menuCover)
   setButton($('#menu-out'), 'out', 'Open in another app')
   setButton($('#menu-detail'), 'info', 'Details')
+  setButton($('#menu-first'), 'up', 'Download this first')
+  setButton($('#menu-more'), 'settings', 'Limits, name and more')
   setButton($('#menu-copy'), 'link', 'Copy magnet link')
   setButton($('#menu-remove'), 'close', 'Remove from the list')
   let menuFor = null
@@ -976,7 +1252,8 @@
     $('#menu-out').hidden = !(onPhone && t.status === 'seeding')
     $('#menu-out').href = '#'
     const toggle = $('#menu-toggle')
-    toggle.hidden = isBlocked(t)
+    toggle.hidden = isBlocked(t) || t.status === 'choosing' || t.status === 'moving'
+    $('#menu-first').hidden = isReady(t) || t.status === 'error' || torrents.length < 2
     if (t.status === 'seeding') setButton(toggle, 'pause', 'Stop seeding')
     else if (isRunning(t)) setButton(toggle, 'pause', 'Pause')
     else setButton(toggle, t.status === 'error' ? 'retry' : 'play', t.status === 'error' ? 'Try again' : isReady(t) ? 'Seed again' : 'Resume')
@@ -993,7 +1270,7 @@
   }
   // The app reads this link itself: the chosen folder, if any, then the file.
   const outside = (d, f) => `electromagnet-file:${encodeURIComponent((d.folder ? d.folder + '\n' : '') + f.path)}`
-  const biggest = files => files.reduce((best, f) => !best || f.length > best.length ? f : best, null)
+  const biggest = files => files.filter(f => f.wanted !== false).reduce((best, f) => !best || f.length > best.length ? f : best, null)
 
   // Deleting files can't be undone, so it takes a second tap.
   let deleteArmed = false
@@ -1014,6 +1291,12 @@
     togglePause(menuFor)
   })
   $('#menu-detail').addEventListener('click', () => openDetail(torrents.find(t => t.infoHash === menuFor.infoHash) || menuFor))
+  $('#menu-first').addEventListener('click', async () => {
+    closeSheet()
+    await act(() => api(`/api/torrents/${menuFor.infoHash}/first`, { method: 'POST' }))
+    refresh()
+  })
+  $('#menu-more').addEventListener('click', () => openMore(menuFor))
   $('#menu-copy').addEventListener('click', async () => {
     const d = await menuDetail
     const copied = d && d.magnet && await copyText(d.magnet)
@@ -1042,8 +1325,9 @@
       if (e.status !== 401) toast(e.message, 'err')
     }
   }
-  $('#remove-keep').addEventListener('click', () => remove(removeTarget, false))
-  $('#remove-delete').addEventListener('click', () => remove(removeTarget, true))
+  const removeAll = files => { closeSheet(); withPicked({ path: files ? '?deleteFiles=1' : '', method: 'DELETE' }) }
+  $('#remove-keep').addEventListener('click', () => removeTarget ? remove(removeTarget, false) : removeAll(false))
+  $('#remove-delete').addEventListener('click', () => removeTarget ? remove(removeTarget, true) : removeAll(true))
 
   // ---------- viewer ----------
   function openViewer (kind, url, name) {
@@ -1068,6 +1352,8 @@
     for (const id of ['install-title', 'install-help', 'pair-new', 'sign-out']) $('#' + id).hidden = true
     $('#stay-on').hidden = false
     $('#folder-tools').hidden = false
+    $('#phone-rules').hidden = false
+    $('#backup-save').href = saveLink('backup', 'ElectroMagnet list.json')
   } else if (/Android/.test(navigator.userAgent)) {
     $('#install-help').textContent = 'In Chrome, open the menu, then tap Add to Home screen.'
   }
@@ -1079,10 +1365,58 @@
       $('#limit-down').value = s.downloadLimit > 0 ? Math.round(s.downloadLimit / 1024) : ''
       $('#limit-up').value = s.uploadLimit > 0 ? Math.round(s.uploadLimit / 1024) : ''
       showFolder(s)
+      showRules(s)
+      $('#totals').textContent = `In total ${bytes(s.totalDown)} downloaded and ${bytes(s.totalUp)} shared.`
     } catch {}
   })
+  const clock = minutes => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
+  const minutes = text => Number(text.slice(0, 2)) * 60 + Number(text.slice(3, 5))
+  const kilobytes = n => n > 0 ? Math.round(n / 1024) : ''
+  /** Selects a value, adding it if the list doesn't have it. */
+  function choose (select, value) {
+    if (![...select.options].some(o => o.value === value)) select.append(new Option(value, value))
+    select.value = value
+  }
+  function showRules (s) {
+    document.querySelectorAll('[data-rule]').forEach(box => { box.checked = s[box.dataset.rule] })
+    $('#night-rules').hidden = !s.night
+    $('#night-from').value = clock(s.nightFrom)
+    $('#night-to').value = clock(s.nightTo)
+    $('#night-down').value = kilobytes(s.nightDown)
+    $('#night-up').value = kilobytes(s.nightUp)
+    choose($('#at-once'), String(s.atOnce))
+    choose($('#seed-rule'), `${s.seedRatio} ${s.seedMinutes}`)
+  }
+  // Each of these is saved as soon as it is changed.
+  async function setRule (json) {
+    const s = await act(() => api('/api/settings', { method: 'POST', json }))
+    if (s) showRules(s)
+  }
+  document.querySelectorAll('[data-rule]').forEach(box => box.addEventListener('change', () => setRule({ [box.dataset.rule]: box.checked })))
+  $('#at-once').addEventListener('change', e => setRule({ atOnce: Number(e.target.value) }))
+  $('#seed-rule').addEventListener('change', e => {
+    const [seedRatio, seedMinutes] = e.target.value.split(' ').map(Number)
+    setRule({ seedRatio, seedMinutes })
+  })
+  for (const [id, key] of [['night-from', 'nightFrom'], ['night-to', 'nightTo']]) {
+    $(`#${id}`).addEventListener('change', e => { if (e.target.value) setRule({ [key]: minutes(e.target.value) }) })
+  }
+  for (const [id, key] of [['night-down', 'nightDown'], ['night-up', 'nightUp']]) {
+    $(`#${id}`).addEventListener('change', e => setRule({ [key]: toBytes(e.target.value) }))
+  }
+  $('#backup-file').addEventListener('change', async e => {
+    const file = e.target.files[0]
+    if (!file) return
+    await act(async () => {
+      const { added } = await api('/api/backup', { method: 'POST', body: file, headers: { 'Content-Type': 'application/json' } })
+      toast(added ? `${count(added, 'torrent')} put back` : 'Everything in there is already in your list', 'ok')
+    })
+    e.target.value = ''
+    refresh()
+  })
+  const place = s => s.downloadDir.replace(/^\/storage\/emulated\/\d+\//, '')
   function showFolder (s) {
-    $('#settings-dir').textContent = onPhone ? s.downloadDir.replace(/^\/storage\/emulated\/\d+\//, '') : s.downloadDir
+    $('#settings-dir').textContent = onPhone ? place(s) : s.downloadDir
     $('#folder-normal').hidden = !(onPhone && s.ownFolder)
   }
   // Said by the app after a folder was picked.
@@ -1104,9 +1438,9 @@
       toast('Couldn’t load the licences', 'err')
     }
   })
+  function toBytes (v) { return v === '' || Number(v) <= 0 ? -1 : Math.round(Number(v) * 1024) }
   $('#limits-form').addEventListener('submit', async e => {
     e.preventDefault()
-    const toBytes = v => (v === '' || Number(v) <= 0 ? -1 : Math.round(Number(v) * 1024))
     try {
       await api('/api/settings', {
         method: 'POST',

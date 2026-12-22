@@ -3,10 +3,14 @@
 use std::collections::HashSet;
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use electromagnet::http::Http;
+use electromagnet::meta::Meta;
 use electromagnet::server::{App, Config};
+use electromagnet::storage::{Picker, Place};
+use librqbit::{AddTorrent, AddTorrentOptions, ListenerOptions, Session, SessionOptions};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -149,5 +153,93 @@ impl Phone {
 
     pub fn file(&self, path: &str) -> std::path::PathBuf {
         self.folder.path().join("downloads").join(path)
+    }
+}
+
+// ---------- something to download, and someone who has it ----------
+
+pub struct Demo {
+    pub bytes: Vec<u8>,
+    pub meta: Meta,
+    pub film: Vec<u8>,
+    pub cover: Vec<u8>,
+    pub notes: Vec<u8>,
+}
+
+pub fn demo(seeds: &[&str]) -> Demo {
+    // Different every time: phones in tests that run side by side can find each other.
+    static DEMOS: AtomicU64 = AtomicU64::new(3);
+    let (film, cover, notes) = (noise(3_000_001, 1), noise(50_000, 2), noise(10, DEMOS.fetch_add(1, Ordering::Relaxed)));
+    let files: [(&[&str], &[u8]); 4] = [(&["film.mp4"], &film), (&["art", "cover.jpg"], &cover), (&["empty.txt"], b""), (&["notes: a?.txt"], &notes)];
+    let bytes = torrent("Demo Film", &files, "", seeds);
+    Demo { meta: Meta::read(&bytes).unwrap(), bytes, film, cover, notes }
+}
+
+/// Someone else who has all the files.
+pub async fn someone(demo: &Demo, upload: Option<u32>) -> (Arc<Session>, SocketAddr, TempDir) {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().join("Demo Film");
+    std::fs::create_dir_all(root.join("art")).unwrap();
+    std::fs::write(root.join("film.mp4"), &demo.film).unwrap();
+    std::fs::write(root.join("art/cover.jpg"), &demo.cover).unwrap();
+    std::fs::write(root.join("empty.txt"), "").unwrap();
+    std::fs::write(root.join("notes: a?.txt"), &demo.notes).unwrap();
+    let options = SessionOptions {
+        dht: None,
+        disable_local_service_discovery: true,
+        listen: Some(ListenerOptions { listen_addr: "127.0.0.1:0".parse().unwrap(), ..Default::default() }),
+        ..Default::default()
+    };
+    let session = Session::new_with_opts(folder.path().into(), options).await.unwrap();
+    session.ratelimits.set_upload_bps(upload.and_then(std::num::NonZeroU32::new));
+    let options = AddTorrentOptions { overwrite: true, ..Default::default() };
+    let handle = session.add_torrent(AddTorrent::from_bytes(demo.bytes.clone()), Some(options)).await.unwrap().into_handle().unwrap();
+    handle.wait_until_completed().await.unwrap();
+    let at = session.listen_addr().unwrap();
+    (session, at, folder)
+}
+
+pub fn with_peer(folder: &TempDir, peer: SocketAddr) -> Config {
+    Config { peers: vec![peer], ..config(folder) }
+}
+
+pub async fn phone_with_peer(peer: SocketAddr) -> Phone {
+    let folder = tempfile::tempdir().unwrap();
+    let config = with_peer(&folder, peer);
+    Phone::start(folder.into(), config).await
+}
+
+pub fn done(t: &Value) -> bool {
+    t["status"] == "seeding"
+}
+
+/// Stands in for the phone's system: "card" is a folder that can be pulled out.
+pub struct Card(std::path::PathBuf, AtomicU64);
+
+impl Card {
+    pub fn new(folder: &std::path::Path) -> Self {
+        Self(folder.to_owned(), AtomicU64::new(1))
+    }
+
+    pub fn missing(folder: &std::path::Path) -> Self {
+        Self(folder.to_owned(), AtomicU64::new(0))
+    }
+
+    pub fn put_in(&self) {
+        self.1.store(1, Ordering::Relaxed);
+    }
+}
+
+impl Picker for Card {
+    fn open(&self, folder: &str, path: &str, create: bool) -> std::io::Result<std::fs::File> {
+        if folder != "card" || self.1.load(Ordering::Relaxed) == 0 {
+            return Err(std::io::Error::from_raw_os_error(19));
+        }
+        Place::Downloads(self.0.clone()).open(path, create)
+    }
+
+    fn delete(&self, folder: &str, path: &str, is_folder: bool) {
+        assert_eq!(folder, "card");
+        let _ = if is_folder { std::fs::remove_dir(self.0.join(path)) } else { std::fs::remove_file(self.0.join(path)) };
     }
 }

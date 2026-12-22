@@ -8,76 +8,18 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use common::{Phone, noise, request, torrent};
+use common::{Card, Demo, Phone, demo, done, noise, phone_with_peer, request, someone, torrent, with_peer};
 use electromagnet::http::Http;
-use electromagnet::meta::Meta;
-use electromagnet::storage::{Picker, Place};
 use electromagnet::server::Config;
-use librqbit::{AddTorrent, AddTorrentOptions, ListenerOptions, Session, SessionOptions, SessionPersistenceConfig};
+use librqbit::SessionPersistenceConfig;
 use serde_json::{Value, json};
-use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-
-struct Demo {
-    bytes: Vec<u8>,
-    meta: Meta,
-    film: Vec<u8>,
-    cover: Vec<u8>,
-    notes: Vec<u8>,
-}
-
-fn demo(seeds: &[&str]) -> Demo {
-    // Different every time: phones in tests that run side by side can find each other.
-    static DEMOS: AtomicU64 = AtomicU64::new(3);
-    let (film, cover, notes) = (noise(3_000_001, 1), noise(50_000, 2), noise(10, DEMOS.fetch_add(1, Ordering::Relaxed)));
-    let files: [(&[&str], &[u8]); 4] = [(&["film.mp4"], &film), (&["art", "cover.jpg"], &cover), (&["empty.txt"], b""), (&["notes: a?.txt"], &notes)];
-    let bytes = torrent("Demo Film", &files, "", seeds);
-    Demo { meta: Meta::read(&bytes).unwrap(), bytes, film, cover, notes }
-}
-
-/// Someone else who has all the files.
-async fn someone(demo: &Demo, upload: Option<u32>) -> (Arc<Session>, SocketAddr, TempDir) {
-    let folder = tempfile::tempdir().unwrap();
-    let root = folder.path().join("Demo Film");
-    std::fs::create_dir_all(root.join("art")).unwrap();
-    std::fs::write(root.join("film.mp4"), &demo.film).unwrap();
-    std::fs::write(root.join("art/cover.jpg"), &demo.cover).unwrap();
-    std::fs::write(root.join("empty.txt"), "").unwrap();
-    std::fs::write(root.join("notes: a?.txt"), &demo.notes).unwrap();
-    let options = SessionOptions {
-        dht: None,
-        disable_local_service_discovery: true,
-        listen: Some(ListenerOptions { listen_addr: "127.0.0.1:0".parse().unwrap(), ..Default::default() }),
-        ..Default::default()
-    };
-    let session = Session::new_with_opts(folder.path().into(), options).await.unwrap();
-    session.ratelimits.set_upload_bps(upload.and_then(std::num::NonZeroU32::new));
-    let options = AddTorrentOptions { overwrite: true, ..Default::default() };
-    let handle = session.add_torrent(AddTorrent::from_bytes(demo.bytes.clone()), Some(options)).await.unwrap().into_handle().unwrap();
-    handle.wait_until_completed().await.unwrap();
-    let at = session.listen_addr().unwrap();
-    (session, at, folder)
-}
-
-fn with_peer(folder: &TempDir, peer: SocketAddr) -> Config {
-    Config { peers: vec![peer], ..common::config(folder) }
-}
-
-async fn phone_with_peer(peer: SocketAddr) -> Phone {
-    let folder = tempfile::tempdir().unwrap();
-    let config = with_peer(&folder, peer);
-    Phone::start(folder.into(), config).await
-}
 
 fn assert_files(phone: &Phone, demo: &Demo) {
     assert!(std::fs::read(phone.file("Demo Film/film.mp4")).unwrap() == demo.film);
     assert!(std::fs::read(phone.file("Demo Film/art/cover.jpg")).unwrap() == demo.cover);
     assert_eq!(std::fs::read(phone.file("Demo Film/notes a.txt")).unwrap(), demo.notes);
-}
-
-fn done(t: &Value) -> bool {
-    t["status"] == "seeding"
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -342,8 +284,8 @@ async fn a_web_seed_that_keeps_hanging_up_is_continued_not_started_over() {
     let demo = demo(&["http://files.example.org/items/"]);
     let (_session, _, folder) = someone(&demo, None).await;
     let sent = Arc::new(AtomicU64::new(0));
-    // Pieces are 64 KB here, so each takes two goes, with a second in between.
-    let phone = online(any_web(folder.path(), sent.clone(), false, Duration::ZERO, Default::default(), 50_000).await, vec![]).await;
+    // Pieces are 32 KB here, so each takes two goes.
+    let phone = online(any_web(folder.path(), sent.clone(), false, Duration::ZERO, Default::default(), 20_000).await, vec![]).await;
     phone.upload(&demo.bytes).await;
     phone.until(&demo.meta.hash, done).await;
     assert_files(&phone, &demo);
@@ -446,30 +388,13 @@ async fn an_earlier_download_is_recognised_and_continued() {
     assert_files(&phone, &demo);
 }
 
-/// Stands in for the phone's system: "card" is a folder that can be pulled out.
-struct Card(std::path::PathBuf, AtomicU64);
-
-impl Picker for Card {
-    fn open(&self, folder: &str, path: &str, create: bool) -> std::io::Result<std::fs::File> {
-        if folder != "card" || self.1.load(Ordering::Relaxed) == 0 {
-            return Err(std::io::Error::from_raw_os_error(19));
-        }
-        Place::Downloads(self.0.clone()).open(path, create)
-    }
-
-    fn delete(&self, folder: &str, path: &str, is_folder: bool) {
-        assert_eq!(folder, "card");
-        let _ = if is_folder { std::fs::remove_dir(self.0.join(path)) } else { std::fs::remove_file(self.0.join(path)) };
-    }
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn a_chosen_folder_is_used_and_may_be_missing() {
     let demo = demo(&[]);
     let (_session, peer, _keep) = someone(&demo, None).await;
     let folder = tempfile::tempdir().unwrap();
     let outside = tempfile::tempdir().unwrap();
-    let card = Arc::new(Card(outside.path().to_owned(), AtomicU64::new(0)));
+    let card = Arc::new(Card::missing(outside.path()));
     let config = Config { picker: Some(card.clone()), ..with_peer(&folder, peer) };
     let phone = Phone::start(folder.into(), config).await;
     let hash = demo.meta.hash.as_str();
@@ -484,7 +409,7 @@ async fn a_chosen_folder_is_used_and_may_be_missing() {
     phone.upload(&demo.bytes).await;
     let failed = phone.until(hash, |t| t["status"] == "error").await;
     assert!(failed["error"].as_str().unwrap().contains("memory card"), "{}", failed["error"]);
-    card.1.store(1, Ordering::Relaxed);
+    card.put_in();
     phone.send("POST", &format!("/api/torrents/{hash}/resume"), json!({})).await;
     let there = phone.until(hash, done).await;
     assert_eq!(there["folder"], "card");

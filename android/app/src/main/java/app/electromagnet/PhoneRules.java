@@ -1,0 +1,38 @@
+package app.electromagnet;
+
+import android.content.Context;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.os.BatteryManager;
+
+import org.json.JSONObject;
+
+/** Whether the phone is in a state in which its owner wants torrents to run. */
+final class PhoneRules {
+    private static final int LOW_BATTERY = 20;
+
+    private PhoneRules() {}
+
+    /** Why nothing may run right now, or an empty text. `rules` are the settings, as the engine reports them. */
+    static String reason(Context context, JSONObject rules) {
+        ConnectivityManager networks = context.getSystemService(ConnectivityManager.class);
+        Network network = networks.getActiveNetwork();
+        NetworkCapabilities now = network == null ? null : networks.getNetworkCapabilities(network);
+        boolean vpnOnly = rules.optBoolean("vpnOnly");
+        boolean vpn = now != null && now.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
+        // Ties new connections to the VPN. If it drops, they fail instead of going around it.
+        if (vpnOnly && vpn) networks.bindProcessToNetwork(network);
+        else if (!vpnOnly && networks.getBoundNetworkForProcess() != null) networks.bindProcessToNetwork(null);
+
+        if (vpnOnly && !vpn) return "vpn";
+        // A VPN also says what it runs over.
+        if (rules.optBoolean("wifiOnly") && (now == null
+                || !(now.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || now.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)))) return "wifi";
+        BatteryManager battery = context.getSystemService(BatteryManager.class);
+        if (battery.isCharging()) return "";
+        if (rules.optBoolean("chargingOnly")) return "charging";
+        int level = battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
+        return rules.optBoolean("batterySaver") && level > 0 && level < LOW_BATTERY ? "battery" : "";
+    }
+}

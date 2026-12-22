@@ -55,7 +55,7 @@ body {
 }
 body.locked { overflow: hidden; }
 ul { list-style: none; }
-button, input, textarea { font: inherit; letter-spacing: inherit; color: inherit; }
+button, input, textarea, select { font: inherit; letter-spacing: inherit; color: inherit; }
 button { background: none; border: 0; cursor: pointer; touch-action: manipulation; }
 :focus { outline: none; }
 :focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
@@ -71,8 +71,7 @@ button { background: none; border: 0; cursor: pointer; touch-action: manipulatio
   position: relative;
     padding: calc(var(--safe-top) + 20px) var(--gutter) 0;
 }
-.hero .round { position: absolute; right: var(--gutter); top: calc(var(--safe-top) + 14px); }
-.hero-label { font-weight: 600; padding-right: 60px; min-height: 23px; }
+.hero-label { font-weight: 600; padding-right: 114px; min-height: 23px; }
 .hero-value {
   font-family: -apple-system, BlinkMacSystemFont, "Inter Display", "Inter", system-ui, sans-serif;
   font-size: 76px; font-size: clamp(76px, 25vw, 108px);
@@ -101,7 +100,9 @@ button { background: none; border: 0; cursor: pointer; touch-action: manipulatio
   font-size: 20px;
 }
 
+.hero-buttons { position: absolute; right: var(--gutter); top: calc(var(--safe-top) + 14px); display: flex; gap: 10px; z-index: 1; }
 .content { padding: 0 var(--gutter); }
+.view-note { width: 100%; padding: 14px 0 0; text-align: left; color: var(--soft); font-size: 15px; font-weight: 500; }
 .content .section { margin: 26px 0 4px; }
 .section { font-size: 22px; font-weight: 700; letter-spacing: -.022em; margin: 34px 0 14px; }
 
@@ -114,9 +115,18 @@ button { background: none; border: 0; cursor: pointer; touch-action: manipulatio
 .row-note { color: var(--soft); font-size: 14px; }
 .row.s-error .row-sub { color: var(--danger); }
 .row .cover { width: 52px; border-radius: 11px; }
-.row.s-paused .cover { opacity: .5; }
+.row.s-paused .cover, .row.s-waiting .cover { opacity: .5; }
 .row-toggle { width: 44px; height: 52px; margin: 11px -6px 0 0; flex: none; display: grid; place-items: center; }
 .row-toggle span { width: 34px; height: 34px; border-radius: 50%; background: var(--fill); display: grid; place-items: center; font-size: 14px; }
+
+/* selecting several */
+.row-check { display: none; width: 26px; height: 26px; margin-top: 13px; flex: none; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--track); place-items: center; font-size: 14px; color: transparent; }
+.is-picking .row-check { display: grid; }
+.is-picked .row-check { background: var(--button); color: var(--on-button); box-shadow: none; }
+.picked { gap: 2px; padding: 0 8px 0 22px; }
+.picked span { flex: 1; }
+.picked button { width: 44px; height: 44px; display: grid; place-items: center; font-size: 19px; }
+.picked button:disabled { opacity: .3; }
 
 /* holding a torrent opens its menu, so its text can't be selected */
 .row { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
@@ -127,7 +137,7 @@ button { background: none; border: 0; cursor: pointer; touch-action: manipulatio
 .strip { display: block; width: 100%; height: 9px; margin: 8px 0 6px; }
 .strip-have { fill: var(--accent); }
 .strip-rest { fill: var(--track); }
-.s-paused .strip-have { fill: var(--soft); }
+.s-paused .strip-have, .s-waiting .strip-have { fill: var(--soft); }
 .pieces { display: grid; grid-template-columns: repeat(28, 1fr); gap: 2px; margin: 14px 0 12px; }
 .pieces i { aspect-ratio: 1; border-radius: 2px; background: var(--track); }
 .pieces .p1 { background: var(--accent); background: color-mix(in srgb, var(--accent) 9%, var(--track)); }
@@ -223,7 +233,22 @@ button:active { opacity: .7; }
   cursor: pointer;
   color: inherit; text-decoration: none;
 }
+.line.danger { color: var(--danger); }
 .line .ic { color: var(--soft); font-size: 16px; }
+
+/* on and off */
+.switch input { flex: none; width: 50px; height: 30px; margin: 0; border-radius: 15px; background: var(--track); -webkit-appearance: none; appearance: none; cursor: pointer; transition: background .2s; }
+.switch input::before { content: ""; display: block; width: 26px; height: 26px; margin: 2px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / .3); transition: transform .2s; }
+.switch input:checked { background: var(--accent); }
+.switch input:checked::before { transform: translateX(20px); }
+.line select, .line input[type="time"] { min-height: 44px; border: 0; background: none; color: var(--soft); text-align: right; text-align-last: right; -webkit-appearance: none; appearance: none; cursor: pointer; }
+.line select option { color: #111; background: #fff; }
+.spaced { margin-top: 16px; }
+.section-head { display: flex; align-items: center; justify-content: space-between; }
+.capsule-quiet { min-height: 44px; margin-top: 20px; font-weight: 600; color: var(--soft); }
+.follow { display: grid; gap: 10px; padding: 12px 0; }
+#files-save { margin-top: 18px; }
+#tracker-form { margin-top: 14px; }
 
 /* add and search */
 .paste { display: flex; align-items: center; gap: 12px; background: var(--fill); border-radius: 27px; padding: 0 9px 0 18px; }
@@ -286,6 +311,8 @@ input::placeholder { color: var(--soft); opacity: 1; }
 .file-meta { font-size: 13px; color: var(--soft); margin-top: 2px; font-variant-numeric: tabular-nums; }
 .file-button { width: 44px; height: 44px; display: grid; place-items: center; font-size: 19px; color: inherit; flex: none; }
 .file.is-waiting .file-button { opacity: .35; }
+.file.is-unwanted { opacity: .5; }
+button.file-info { text-align: left; }
 .info > div { display: flex; justify-content: space-between; gap: 24px; padding: 15px 0; border-bottom: .5px solid var(--line); }
 .info dt { flex: none; }
 .info dd { color: var(--soft); text-align: right; overflow-wrap: anywhere; }
@@ -297,6 +324,8 @@ input::placeholder { color: var(--soft); opacity: 1; }
 .amount input:placeholder-shown + .unit { display: none; }
 .amount .unit { white-space: pre; }
 .amount input::-webkit-inner-spin-button { display: none; }
+.amount.wide { flex: 1; }
+.amount.wide input { width: 100%; }
 #pair-new { margin-top: 16px; }
 .pair { text-align: center; padding: 22px 0 4px; }
 .pair-code { display: block; font-size: 44px; font-weight: 700; letter-spacing: .04em; font-variant-numeric: tabular-nums; }

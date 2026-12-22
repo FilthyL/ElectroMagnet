@@ -140,6 +140,11 @@ pub fn swarm(info_hash: &str) -> Option<(u32, u32)> {
     Some((known.values().map(|n| n.0).max()?, known.values().map(|n| n.1).max()?))
 }
 
+/// ElectroMagnet: the same for every tracker that has answered.
+pub fn swarm_by_tracker(info_hash: &str) -> std::collections::HashMap<String, (u32, u32)> {
+    info_hash.parse().ok().and_then(|hash| swarms().get(&hash).cloned()).unwrap_or_default()
+}
+
 /// ElectroMagnet: when a torrent is removed.
 pub fn forget_swarm(info_hash: &str) {
     if let Ok(info_hash) = info_hash.parse() {
@@ -408,7 +413,7 @@ impl TrackerComms {
             match addrs {
                 UdpTrackerResolveResult::One(addr) => {
                     match self
-                        .tracker_one_request_udp(addr, &client)
+                        .tracker_one_request_udp(url.as_str(), addr, &client)
                         .instrument(trace_span!("udp request", ?addr))
                         .await
                     {
@@ -420,9 +425,9 @@ impl TrackerComms {
                 }
                 UdpTrackerResolveResult::Two(v4, v6) => {
                     let (r4, r6) = tokio::join!(
-                        self.tracker_one_request_udp(v4.into(), &client)
+                        self.tracker_one_request_udp(url.as_str(), v4.into(), &client)
                             .instrument(trace_span!("udp request", addr=?v4)),
-                        self.tracker_one_request_udp(v6.into(), &client)
+                        self.tracker_one_request_udp(url.as_str(), v6.into(), &client)
                             .instrument(trace_span!("udp request", addr=?v6))
                     );
                     sleep_interval = Some(
@@ -438,6 +443,7 @@ impl TrackerComms {
 
     async fn tracker_one_request_udp(
         &self,
+        name: &str,
         addr: SocketAddr,
         client: &UdpTrackerClient,
     ) -> anyhow::Result<Duration> {
@@ -473,7 +479,7 @@ impl TrackerComms {
         match client.announce(addr, request).await {
             Ok(response) => {
                 trace!(len = response.addrs.len(), "received announce response");
-                note_swarm(self.info_hash, &addr.to_string(), response.seeders.into(), response.leechers.into()); // ElectroMagnet
+                note_swarm(self.info_hash, name, response.seeders.into(), response.leechers.into()); // ElectroMagnet
                 for addr in response.addrs {
                     self.tx.send(addr).await.context("rx closed")?;
                 }

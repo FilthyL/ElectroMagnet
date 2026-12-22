@@ -87,6 +87,11 @@ impl Meta {
         Self { files: numbered(&self.files, copy), ..self.clone() }
     }
 
+    /// `plain` as another copy, with the trackers of this one.
+    pub fn as_copy_of(&self, plain: &Self, copy: u32) -> Self {
+        Self { trackers: self.trackers.clone(), web_seeds: self.web_seeds.clone(), ..plain.as_copy(copy) }
+    }
+
     pub fn read(bytes: &[u8]) -> Checked<Self> {
         let unreadable = || bad("That .torrent file could not be read.");
         if bytes.is_empty() {
@@ -169,8 +174,7 @@ impl Meta {
     /// Checks the arrived bytes of a piece against the torrent.
     pub fn piece_is_right(&self, piece: u32, bytes: &[u8]) -> bool {
         let at = piece as usize * 20;
-        let digest = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA1_FOR_LEGACY_USE_ONLY, bytes);
-        self.pieces.get(at..at + 20) == Some(digest.as_ref())
+        self.pieces.get(at..at + 20) == Some(&sha1(bytes))
     }
 
     /// Every piece is as long as the others, except the last.
@@ -182,6 +186,20 @@ impl Meta {
     pub fn piece_count(&self) -> u32 {
         u32::try_from(self.pieces.len() / 20).unwrap_or(u32::MAX)
     }
+}
+
+/// Torrents name their pieces this way.
+pub fn sha1(bytes: &[u8]) -> [u8; 20] {
+    let digest = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA1_FOR_LEGACY_USE_ONLY, bytes);
+    digest.as_ref().try_into().unwrap_or_default()
+}
+
+/// A new .torrent for one file.
+pub fn single_file(name: &str, length: u64, piece: usize, hashes: &[u8]) -> Vec<u8> {
+    let mut out = format!("d4:infod6:lengthi{length}e4:name{}:{name}12:piece lengthi{piece}e6:pieces{}:", name.len(), hashes.len()).into_bytes();
+    out.extend_from_slice(hashes);
+    out.extend(b"ee");
+    out
 }
 
 fn wrap(info: &[u8]) -> Bytes {

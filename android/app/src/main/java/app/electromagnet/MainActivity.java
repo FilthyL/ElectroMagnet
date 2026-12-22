@@ -3,6 +3,7 @@ package app.electromagnet;
 import android.Manifest;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
@@ -17,6 +18,7 @@ import android.os.Looper;
 import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.util.Base64;
+import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
@@ -39,6 +41,10 @@ import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.regex.Pattern;
 
 /**
  * Shows the app's screens, which come from the torrent engine running inside
@@ -50,10 +56,14 @@ public class MainActivity extends Activity {
     private static final int PICK_FILE = 1;
     private static final int ASK_NOTIFICATIONS = 2;
     private static final int PICK_FOLDER = 3;
+    private static final int SAVE_FILE = 4;
     private static final long POLL_MS = 100;
     private static final String FILE_LINK = "electromagnet-file";
     private static final String BACKGROUND_LINK = "electromagnet-background";
     private static final String FOLDER_LINK = "electromagnet-folder";
+    private static final String SAVE_LINK = "electromagnet-save";
+    /** The only two things that can be saved this way: a copy of the list, and a .torrent file. */
+    private static final Pattern SAVEABLE = Pattern.compile("(?:backup|torrents/[0-9a-f]{40}/torrent)");
     private static final int MAX_MAGNET = 8192;
     private static final int MAX_TORRENT = 2 * 1024 * 1024;
     // Lets Back close whatever is open on the page, and says what it found.
@@ -71,6 +81,7 @@ public class MainActivity extends Activity {
     private String pendingMagnet;
     private String pendingTorrentScript;
     private ValueCallback<Uri[]> fileCallback;
+    private String saving;
     private View fullscreen;
     private WebChromeClient.CustomViewCallback fullscreenCallback;
 
@@ -196,6 +207,7 @@ public class MainActivity extends Activity {
                     Toast.makeText(MainActivity.this, R.string.always_on, Toast.LENGTH_SHORT).show();
                 }
                 if (FOLDER_LINK.equals(url.getScheme()) && request.hasGesture()) chooseFolder("pick".equals(url.getSchemeSpecificPart()));
+                if (SAVE_LINK.equals(url.getScheme()) && request.hasGesture()) chooseWhereToSave(url.getSchemeSpecificPart());
                 return !owns(url.toString()); // anything else is not opened
             }
 
@@ -286,6 +298,44 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** `what` is a path of the engine and a file name, on two lines. */
+    private void chooseWhereToSave(String what) {
+        String[] parts = what.split("\n", 2);
+        if (parts.length < 2 || !SAVEABLE.matcher(parts[0]).matches()) return;
+        saving = parts[0];
+        String type = saving.equals("backup") ? "application/json" : "application/x-bittorrent";
+        try {
+            startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType(type).putExtra(Intent.EXTRA_TITLE, parts[1]), SAVE_FILE);
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, R.string.error_no_picker, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void save(String path, Uri to) {
+        String address = origin + "/api/" + path;
+        String session = CookieManager.getInstance().getCookie(origin);
+        Context app = getApplicationContext();
+        new Thread(() -> {
+            boolean done = false;
+            try {
+                HttpURLConnection connection = (HttpURLConnection) new URL(address).openConnection();
+                connection.setRequestProperty("Cookie", session);
+                try (InputStream in = connection.getInputStream(); OutputStream out = app.getContentResolver().openOutputStream(to, "wt")) {
+                    byte[] buffer = new byte[16384];
+                    for (int n; (n = in.read(buffer)) > 0; ) out.write(buffer, 0, n);
+                    done = true;
+                } finally {
+                    connection.disconnect();
+                }
+            } catch (IOException | RuntimeException e) {
+                Log.w("save", "could not save", e);
+            }
+            int message = done ? R.string.saved : R.string.error_save;
+            handler.post(() -> Toast.makeText(app, message, Toast.LENGTH_LONG).show());
+        }, "save").start();
+    }
+
     private void folderPicked(Uri tree) {
         if (!ChosenFolder.isUsable(tree)) {
             Toast.makeText(this, R.string.error_folder, Toast.LENGTH_LONG).show();
@@ -316,6 +366,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
+        if (code == SAVE_FILE && result == RESULT_OK && data != null && data.getData() != null && saving != null) save(saving, data.getData());
         if (code == PICK_FOLDER && result == RESULT_OK && data != null) folderPicked(data.getData());
         if (code != PICK_FILE || fileCallback == null) return;
         fileCallback.onReceiveValue(result == RESULT_OK && data != null && data.getData() != null ? new Uri[]{data.getData()} : null);

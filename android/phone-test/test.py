@@ -211,6 +211,31 @@ def main():
     shell('input keyevent HOME')
     keeps_going('another app on the screen')
 
+    # Rules about the phone, and the button in the notification.
+    api('settings', {'wifiOnly': True})
+    shell('svc wifi disable')
+    wait('it stops without Wi-Fi', lambda: state()['status'] == 'waiting' and state()['waitingFor'] == 'wifi', 40)
+    assert in_foreground(), 'it must stay ready to go on'
+    assert 'electromagnet:download' not in shell('dumpsys power | grep -A20 "Wake Locks"', ok=False), 'the phone may sleep'
+    before = state()['downloaded']
+    time.sleep(8)
+    assert state()['downloaded'] == before, 'nothing may arrive over mobile data'
+    shell('svc wifi enable')
+    wait('it goes on with Wi-Fi', lambda: state()['status'] == 'downloading', 90)
+    api('settings', {'wifiOnly': False, 'batterySaver': True})
+    shell('dumpsys battery unplug; dumpsys battery set level 9')
+    wait('it stops with a low battery', lambda: state()['waitingFor'] == 'battery', 40)
+    shell('dumpsys battery reset')
+    wait('it goes on with the charger', lambda: state()['status'] == 'downloading', 40)
+    api('settings', {'batterySaver': False})
+    shell('cmd statusbar expand-notifications')
+    tap('(?i:pause)')
+    wait('the notification pauses everything', lambda: state()['waitingFor'] == 'all', 30)
+    tap('(?i:resume)')
+    wait('and lets it go on', lambda: state()['status'] == 'downloading', 40)
+    shell('cmd statusbar collapse')
+    keeps_going('after waiting for Wi-Fi, the battery and the notification')
+
     shell('input keyevent SLEEP; dumpsys battery unplug; dumpsys deviceidle enable; dumpsys deviceidle force-idle deep')
     assert shell('dumpsys deviceidle get deep') == 'IDLE'
     keeps_going('screen off and the phone in deep sleep', 30)
