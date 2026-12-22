@@ -5,21 +5,27 @@
 
 ;(() => {
   const $ = sel => document.querySelector(sel)
-  const POLL_MS = 1500
+  const POLL_MS = 1000
 
   // ---------- icons (static, trusted) ----------
-  // Parts: s = stroked line, f = solid fill, t = soft tint
+  // Parts: s = stroked line, f = solid fill
   const ICONS = {
-    settings: [['f', 'M5 10.2a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6zM12 10.2a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6zM19 10.2a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6z']],
-    down: [['s', 'M12 4.5v14M6.5 13l5.5 5.5 5.5-5.5']],
-    up: [['s', 'M12 19.5v-14M6.5 11 12 5.5l5.5 5.5']],
+    settings: [['s', 'M4 8h9M19 8h1M4 16h1M11 16h9'], ['s', 'M16 5.6a2.4 2.4 0 1 1 0 4.8 2.4 2.4 0 0 1 0-4.8zM8 13.6a2.4 2.4 0 1 1 0 4.8 2.4 2.4 0 0 1 0-4.8z']],
     plus: [['s', 'M12 5v14M5 12h14']],
-    pause: [['f', 'M7.5 4.5h2.2a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H7.5a1 1 0 0 1-1-1v-13a1 1 0 0 1 1-1zM14.3 4.5h2.2a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-2.2a1 1 0 0 1-1-1v-13a1 1 0 0 1 1-1z']],
-    play: [['f', 'M8 5.2v13.6a1.1 1.1 0 0 0 1.7.9l10.3-6.8a1.1 1.1 0 0 0 0-1.8L9.7 4.3A1.1 1.1 0 0 0 8 5.2z']],
-    file: [['s', 'M14 3.5H7.5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V8zM14 3.5V8h4.5']],
+    magnet: [['s', 'M5.5 19v-8.5a6.5 6.5 0 0 1 13 0V19h-4.5v-8.5a2 2 0 0 0-4 0V19zM5.5 15h4.5M14 15h4.5']],
     close: [['s', 'M6.5 6.5l11 11M17.5 6.5l-11 11']],
-    save: [['s', 'M12 3.5v10.5M8 10l4 4 4-4M5 14.5v3a2.5 2.5 0 0 0 2.5 2.5h9a2.5 2.5 0 0 0 2.5-2.5v-3']],
-    retry: [['s', 'M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4.5H15']]
+    chevron: [['s', 'M9 5.5l6.5 6.5L9 18.5']],
+    save: [['s', 'M12 4v11M7.5 11l4.5 4.5 4.5-4.5M5 20h14']],
+    retry: [['s', 'M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4v4.5H15']],
+    pause: [['f', 'M6 4h3.6a.9.9 0 0 1 .9.9v14.2a.9.9 0 0 1-.9.9H6a.9.9 0 0 1-.9-.9V4.9A.9.9 0 0 1 6 4zM14.4 4H18a.9.9 0 0 1 .9.9v14.2a.9.9 0 0 1-.9.9h-3.6a.9.9 0 0 1-.9-.9V4.9a.9.9 0 0 1 .9-.9z']],
+    play: [['f', 'M7 4.6v14.8a1.2 1.2 0 0 0 1.8 1l12-7.4a1.2 1.2 0 0 0 0-2L8.8 3.6A1.2 1.2 0 0 0 7 4.6z']],
+    video: [['f', 'M7 4.6v14.8a1.2 1.2 0 0 0 1.8 1l12-7.4a1.2 1.2 0 0 0 0-2L8.8 3.6A1.2 1.2 0 0 0 7 4.6z']],
+    audio: [['s', 'M4 10v4M8 7v10M12 4v16M16 8v8M20 10.5v3']],
+    image: [['s', 'M3.5 18.5l5.5-8 4 5.5 2.5-3 5 5.5z'], ['f', 'M17 4.5a2 2 0 1 1 0 4 2 2 0 0 1 0-4z']],
+    book: [['s', 'M12 6.5C10 5 7 4.5 3.5 4.5v13.5c3.5 0 6.5.5 8.5 2 2-1.5 5-2 8.5-2V4.5C17 4.5 14 5 12 6.5zM12 6.5V20']],
+    disc: [['s', 'M12 3.5a8.5 8.5 0 1 1 0 17 8.5 8.5 0 0 1 0-17z'], ['f', 'M12 9.7a2.3 2.3 0 1 1 0 4.6 2.3 2.3 0 0 1 0-4.6z']],
+    waiting: [['s', 'M12 4.5v15M5.5 13l6.5 6.5 6.5-6.5']],
+    other: [['s', 'M3.5 18V6.5h6l2.5 3h8.5V18a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1z']]
   }
 
   const SVG_NS = 'http://www.w3.org/2000/svg'
@@ -32,7 +38,6 @@
       const p = document.createElementNS(SVG_NS, 'path')
       p.setAttribute('d', d)
       if (kind === 'f') { p.setAttribute('fill', 'currentColor'); p.setAttribute('stroke', 'none') }
-      if (kind === 't') { p.setAttribute('fill', 'currentColor'); p.setAttribute('fill-opacity', '0.16'); p.setAttribute('stroke', 'none') }
       svg.appendChild(p)
     }
     return svg
@@ -59,7 +64,7 @@
     if (!Number.isFinite(n) || n <= 0) return '0 B'
     const i = Math.min(UNITS.length - 1, Math.floor(Math.log(n) / Math.log(1024)))
     const v = n / 1024 ** i
-    return `${v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1)} ${UNITS[i]}`
+    return `${v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1).replace('.0', '')} ${UNITS[i]}`
   }
   const speed = n => `${bytes(n)}/s`
   function eta (ms) {
@@ -72,14 +77,33 @@
     if (hrs < 48) return `${hrs} h ${m % 60} min left`
     return `${Math.round(hrs / 24)} days left`
   }
-  const pct = p => `${Math.floor((p || 0) * 1000) / 10}%`.replace('.0%', '%')
-  const STATUS_TEXT = {
-    downloading: 'Downloading',
-    seeding: 'Done · sharing',
-    paused: 'Paused',
-    metadata: 'Finding peers',
-    error: 'Problem'
+  const pct = p => `${Math.floor((p || 0) * 100)}%`
+  const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
+
+  // Torrent names are often written for machines: "Some.Film.1968.1080p-GRP".
+  // Split that into a readable title and a few facts. The original name is
+  // always shown in full under Details.
+  const FACT = /\b(?:(2160p|1440p|1080p|720p|576p|480p|4K)|(S\d{1,2}E\d{1,3}|S\d{1,2})|((?:18|19|20)\d\d)|(?:blu-?ray|bdrip|brrip|web-?dl|web-?rip|web|hdtv|dvdrip|remux|x26[45]|h ?26[45]|hevc|av1))\b/gi
+  function parseName (raw) {
+    let name = String(raw).replace(/\.(mkv|mp4|m4v|avi|mov|webm|mp3|flac|m4b|iso|img|dmg|zip|pdf|epub)$/i, '')
+    if (!/\s/.test(name)) {
+      // Dots stand for spaces, except inside version numbers such as 26.04.
+      name = name.replace(/_|(?<!\b\d{1,2})\.|\.(?!\d{1,2}\b)/g, ' ')
+        .replace(/(?<=\S )(Of|The|And|A|An|In|To|On|For|From)(?= )/g, w => w.toLowerCase())
+    }
+    name = name.replace(/^\s*\[[^\]]*\]\s*/, '').trim()
+    let cutAt = name.length
+    const facts = []
+    for (const m of name.matchAll(FACT)) {
+      if (m.index === 0) continue // "1917" or "2012" is the title, not a fact
+      cutAt = Math.min(cutAt, m.index)
+      const fact = m[1] || (m[2] && m[2].toUpperCase()) || m[3]
+      if (fact && !facts.includes(fact)) facts.push(fact)
+    }
+    const title = name.slice(0, cutAt).replace(/[\s([{\-–—_,.:]+$/, '').trim()
+    return { title: title || String(raw), facts: facts.slice(0, 2) }
   }
+
   const MEDIA = {
     video: ['mp4', 'm4v', 'mov', 'webm'],
     audio: ['mp3', 'm4a', 'aac', 'flac', 'wav', 'ogg', 'opus'],
@@ -142,8 +166,9 @@
     openSheetEl.style.transform = ''
     openSheetEl.scrollTop = 0
     document.body.classList.add('locked')
-    const focusable = openSheetEl.querySelector('textarea, input:not(.sr-only), button:not([hidden])')
-    if (focusable && id !== 'sheet-detail') setTimeout(() => focusable.focus({ preventScroll: true }), 250)
+    const focusable = openSheetEl.querySelector('textarea, input:not(.sr-only), button:not([hidden]):not([data-close])')
+    // Only the add sheet starts with typing; elsewhere don't pop up the keyboard.
+    if (focusable && id === 'sheet-add') setTimeout(() => focusable.focus({ preventScroll: true }), 250)
   }
   function closeSheet (silent) {
     if (!openSheetEl) return
@@ -213,110 +238,183 @@
     signIn($('#login-secret').value)
   })
 
+  // ---------- artwork ----------
+  const KINDS = ['video', 'audio', 'image', 'book', 'disc', 'other']
+  const coverUrl = t => `/api/torrents/${t.infoHash}/files/${t.cover}`
+  function buildCover () {
+    const el = h('div', { class: 'cover', 'aria-hidden': 'true' })
+    el._key = null
+    return el
+  }
+  function updateCover (el, t) {
+    const kind = !t.fileCount ? 'waiting' : KINDS.includes(t.kind) ? t.kind : 'other'
+    const key = `${t.infoHash}|${kind}`
+    if (el._key !== key) {
+      el._key = key
+      el._pictured = false
+      el.className = `cover c${parseInt(t.infoHash.slice(0, 6), 16) % 6}`
+      el.replaceChildren(icon(kind))
+    }
+    if (t.cover !== null && t.cover !== undefined && !el._pictured) {
+      el._pictured = true
+      const img = h('img', { alt: '', decoding: 'async' })
+      img.addEventListener('error', () => img.remove())
+      img.src = coverUrl(t)
+      el.append(img)
+    }
+  }
+
   // ---------- list ----------
   let torrents = []
-  let filter = 'all'
-  const cards = new Map()
+  const isRunning = t => t.status === 'downloading' || t.status === 'seeding' || t.status === 'metadata'
+  const isReady = t => t.status === 'seeding' || (t.status === 'paused' && t.progress >= 1)
+  const isBlocked = t => t.status === 'error' && /^Blocked/.test(t.error || '')
 
-  const matches = (t, f) => f === 'all' ||
-    (f === 'active' && (t.status === 'downloading' || t.status === 'metadata')) ||
-    (f === 'done' && t.status === 'seeding') ||
-    (f === 'paused' && (t.status === 'paused' || t.status === 'error'))
+  function svgEl (tag, attrs) {
+    const el = document.createElementNS(SVG_NS, tag)
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v)
+    return el
+  }
 
-  document.querySelectorAll('.chip').forEach(chip => chip.addEventListener('click', () => {
-    filter = chip.dataset.filter
-    document.querySelectorAll('.chip').forEach(c => {
-      const on = c === chip
-      c.classList.toggle('is-active', on)
-      c.setAttribute('aria-selected', String(on))
-    })
-    renderList()
-  }))
+  // Progress as a run of blocks, echoing the piece map on the detail screen.
+  const BLOCKS = 32
+  function buildStrip () {
+    const svg = svgEl('svg', { class: 'strip', viewBox: `0 0 ${BLOCKS * 7 - 2} 9`, preserveAspectRatio: 'none', 'aria-hidden': 'true' })
+    svg.append(svgEl('path', { class: 'strip-rest' }), svgEl('path', { class: 'strip-have' }))
+    return svg
+  }
+  function updateStrip (svg, t) {
+    const filled = t.progress > 0 ? Math.max(1, Math.floor(t.progress * BLOCKS)) : 0
+    if (svg._filled === filled) return
+    svg._filled = filled
+    const blocks = (from, to) => Array.from({ length: to - from }, (_, i) => `M${(from + i) * 7} 0h5v9h-5z`).join('')
+    svg.children[0].setAttribute('d', blocks(filled, BLOCKS))
+    svg.children[1].setAttribute('d', blocks(0, filled))
+  }
 
-  function buildCard (t) {
-    const refs = {}
-    refs.name = h('h3', { class: 'card-name' })
-    refs.pill = h('span', { class: 'pill' })
-    refs.files = h('span')
-    refs.toggle = h('button', { class: 'card-toggle', type: 'button' })
-    refs.fill = h('div', { class: 'bar-fill' })
-    refs.left = h('span')
-    refs.right = h('span')
-    refs.toggle.addEventListener('click', e => {
-      e.stopPropagation()
-      togglePause(refs.t)
-    })
-    const li = h('li', { class: 'card', tabindex: '0' },
-      h('div', { class: 'card-top' },
-        h('div', { class: 'card-main' }, refs.name, h('div', { class: 'card-sub' }, refs.pill, refs.files)),
-        refs.toggle),
-      h('div', { class: 'bar' }, refs.fill),
-      h('div', { class: 'card-meta' }, refs.left, refs.right))
-    li.addEventListener('click', () => openDetail(refs.t.infoHash))
-    li.addEventListener('keydown', e => { if (e.key === 'Enter') openDetail(refs.t.infoHash) })
-    refs.el = li
+  function buildRow () {
+    const refs = {
+      cover: buildCover(),
+      title: h('div', { class: 'row-title' }),
+      sub: h('div', { class: 'row-sub' }),
+      strip: buildStrip(),
+      note: h('div', { class: 'row-note' })
+    }
+    refs.toggle = h('button', { class: 'row-toggle', type: 'button', onclick: () => togglePause(refs.t) }, h('span'))
+    refs.el = h('li', { class: 'row' },
+      h('button', { class: 'row-main', type: 'button', onclick: () => openDetail(refs.t) },
+        refs.cover, h('span', { class: 'row-text' }, refs.title, refs.sub, refs.strip, refs.note)),
+      refs.toggle)
     return refs
   }
 
-  function updateCard (refs, t) {
-    refs.t = t
-    refs.el.className = `card s-${t.status}`
-    refs.name.textContent = t.name
-    refs.pill.textContent = STATUS_TEXT[t.status] || t.status
-    refs.files.textContent = t.fileCount ? `${t.fileCount} file${t.fileCount === 1 ? '' : 's'}` : ''
-    refs.fill.style.width = `${Math.max(0, Math.min(1, t.progress)) * 100}%`
-    const running = t.status === 'downloading' || t.status === 'seeding' || t.status === 'metadata'
-    refs.toggle.replaceChildren(icon(running ? 'pause' : t.status === 'error' ? 'retry' : 'play'))
-    refs.toggle.setAttribute('aria-label', running ? `Pause ${t.name}` : `Resume ${t.name}`)
-    refs.toggle.hidden = t.status === 'error' && /^Blocked/.test(t.error || '')
+  const swarm = t => t.peers ? `${count(t.seeds, 'seed')}, ${count(t.peers - t.seeds, 'peer')}` : 'no peers'
+  const ratio = t => t.ratio == null ? null : `ratio ${t.ratio.toFixed(2)}`
+  const join = (...parts) => parts.filter(Boolean).join(' · ')
 
-    refs.left.textContent = t.status === 'metadata'
-      ? 'Getting file list…'
-      : t.length ? `${pct(t.progress)} · ${bytes(t.downloaded)} of ${bytes(t.length)}` : pct(t.progress)
-
-    refs.right.replaceChildren()
-    if (t.status === 'downloading') {
-      refs.right.append(h('span', { class: 'down', text: `↓ ${speed(t.downloadSpeed)}` }))
-      const left = eta(t.eta)
-      if (left) refs.right.append(` · ${left}`)
-    } else if (t.status === 'seeding') {
-      refs.right.append(h('span', { class: 'up', text: `↑ ${speed(t.uploadSpeed)}` }), ` · ${t.peers} peers`)
-    } else if (t.status === 'metadata') {
-      refs.right.textContent = `${t.peers} peers`
-    } else if (t.status === 'error') {
-      refs.right.textContent = t.error || ''
+  function rowText (t) {
+    switch (t.status) {
+      case 'error': return [t.error || 'Something went wrong', '']
+      case 'metadata': return ['Fetching metadata', t.peers ? `From ${count(t.peers, 'peer')}` : 'Looking for peers']
+      case 'paused': return [isReady(t) ? `Complete · ${bytes(t.length)}` : '', isReady(t) ? '' : `${pct(t.progress)} of ${bytes(t.length)}`]
+      case 'seeding': return [join(`↑ ${speed(t.uploadSpeed)}`, ratio(t)), join(bytes(t.length), t.peers ? count(t.peers, 'peer') : 'no peers right now')]
+      default: return [join(`↓ ${speed(t.downloadSpeed)}`, eta(t.eta)), join(`${pct(t.progress)} of ${bytes(t.length)}`, swarm(t))]
     }
   }
 
-  function renderList () {
-    const counts = { all: 0, active: 0, done: 0, paused: 0 }
-    for (const t of torrents) for (const f of Object.keys(counts)) if (matches(t, f)) counts[f]++
-    document.querySelectorAll('[data-count]').forEach(el => { el.textContent = counts[el.dataset.count] })
+  function updateRow (refs, t) {
+    refs.t = t
+    const { title } = parseName(t.name)
+    const [sub, note] = rowText(t)
+    refs.el.className = `row s-${t.status}`
+    refs.title.textContent = title
+    refs.sub.textContent = sub
+    refs.note.textContent = note
+    refs.sub.hidden = !sub
+    refs.note.hidden = !note
+    refs.strip.style.display = t.status === 'downloading' || (t.status === 'paused' && !isReady(t)) ? '' : 'none'
+    updateStrip(refs.strip, t)
+    updateCover(refs.cover, t)
+    const glyph = isRunning(t) ? 'pause' : t.status === 'error' ? 'retry' : 'play'
+    if (refs.glyphName !== glyph) {
+      refs.glyphName = glyph
+      refs.toggle.firstChild.replaceChildren(icon(glyph))
+    }
+    refs.toggle.setAttribute('aria-label', `${isRunning(t) ? 'Pause' : 'Resume'} ${title}`)
+    refs.toggle.hidden = isBlocked(t)
+  }
 
-    const list = $('#list')
-    const seen = new Set()
-    const visible = torrents.filter(t => matches(t, filter))
-    visible.forEach((t, i) => {
-      seen.add(t.infoHash)
-      let refs = cards.get(t.infoHash)
-      if (!refs) {
-        refs = buildCard(t)
-        cards.set(t.infoHash, refs)
-      }
-      updateCard(refs, t)
-      if (list.children[i] !== refs.el) list.insertBefore(refs.el, list.children[i] || null)
-    })
-    for (const [hash, refs] of cards) {
-      if (!seen.has(hash)) {
-        refs.el.remove()
-        if (!torrents.some(t => t.infoHash === hash)) cards.delete(hash)
+  // Keeps existing elements in place so taps, images and animations survive a refresh.
+  function keyedList (list, build, update) {
+    const items = new Map()
+    return wanted => {
+      const seen = new Set()
+      wanted.forEach((t, i) => {
+        seen.add(t.infoHash)
+        let refs = items.get(t.infoHash)
+        if (!refs) items.set(t.infoHash, refs = build())
+        update(refs, t)
+        if (list.children[i] !== refs.el) list.insertBefore(refs.el, list.children[i] || null)
+      })
+      for (const [hash, refs] of items) {
+        if (!seen.has(hash)) { refs.el.remove(); items.delete(hash) }
       }
     }
-    const empty = $('#empty')
-    empty.hidden = visible.length > 0
-    if (!empty.hidden) {
-      empty.querySelector('h2').textContent = torrents.length ? 'Nothing here' : 'No torrents yet'
+  }
+  const SECTIONS = [
+    ['#downloading', t => t.status === 'downloading' || t.status === 'metadata' || t.status === 'error'],
+    ['#seeding', t => t.status === 'seeding'],
+    ['#paused', t => t.status === 'paused']
+  ].map(([sel, belongs]) => ({ list: $(sel), belongs, render: keyedList($(sel), buildRow, updateRow) }))
+
+  function renderList () {
+    for (const { list, belongs, render } of SECTIONS) {
+      const wanted = torrents.filter(belongs).sort((a, b) => (a.status === 'metadata') - (b.status === 'metadata'))
+      render(wanted)
+      list.parentElement.hidden = wanted.length === 0
     }
+  }
+
+  // ---------- hero ----------
+  function renderHero (stats) {
+    const loading = torrents.filter(t => t.status === 'downloading')
+    const waiting = torrents.filter(t => t.status === 'metadata').length
+    const seeding = torrents.filter(t => t.status === 'seeding').length
+    const peers = torrents.reduce((sum, t) => sum + t.peers, 0)
+    const up = `↑ ${speed(stats.uploadSpeed)}`
+    let label = ''
+    let number, unit, sub
+    if (loading.length) {
+      ;[number, unit] = speed(stats.downloadSpeed).split(' ')
+      const left = loading.reduce((sum, t) => sum + t.length * (1 - t.progress), 0)
+      label = stats.downloadSpeed > 1024 ? `Done in ${eta(left / stats.downloadSpeed * 1000).replace(' left', '')}` : 'Waiting for peers'
+      sub = join(up, count(peers, 'peer'))
+    } else if (waiting) {
+      [number, sub] = ['Finding peers', 'Fetching metadata. This can take a minute.']
+    } else if (seeding) {
+      [number, sub] = ['Seeding', join(up, count(peers, 'peer'))]
+    } else if (torrents.length) {
+      [number, sub] = ['Paused', `${count(torrents.length, 'torrent')} stopped`]
+    } else {
+      [number, sub] = ['No torrents', 'Add a magnet link or a .torrent file to start.']
+    }
+    $('#hero').classList.toggle('is-calm', !loading.length)
+    $('#hero-label').textContent = label
+    $('#hero-arrow').toggleAttribute('hidden', !loading.length)
+    $('#hero-number').textContent = number
+    $('#hero-unit').textContent = unit || ''
+    $('#hero-sub').textContent = sub
+    if (loading.length) drawGraph(stats.history || [])
+  }
+
+  function drawGraph (history) {
+    const width = $('#graph').clientWidth
+    const height = 88
+    const top = Math.max(1, ...history)
+    const step = width / (history.length - 1)
+    const line = history.map((v, i) => `${i ? 'L' : 'M'}${(i * step).toFixed(1)} ${(height - 2 - v / top * (height - 6)).toFixed(1)}`).join('')
+    $('#graph-line').setAttribute('d', line)
+    $('#graph-area').setAttribute('d', `${line}L${width} ${height}L0 ${height}z`)
   }
 
   // ---------- polling ----------
@@ -327,8 +425,7 @@
     try {
       const data = await api('/api/torrents')
       torrents = data.torrents
-      $('#speed-down').textContent = speed(data.stats.downloadSpeed)
-      $('#speed-up').textContent = speed(data.stats.uploadSpeed)
+      renderHero(data.stats)
       renderList()
       if (detailHash) await refreshDetail()
       offlineShown = false
@@ -357,7 +454,7 @@
 
   // ---------- actions ----------
   async function togglePause (t) {
-    const running = t.status === 'downloading' || t.status === 'seeding' || t.status === 'metadata'
+    const running = isRunning(t)
     try {
       await api(`/api/torrents/${t.infoHash}/${running ? 'pause' : 'resume'}`, { method: 'POST' })
       await refresh()
@@ -411,7 +508,7 @@
       $('#add-form').reset()
       fileInput.dispatchEvent(new Event('change'))
       closeSheet()
-      toast(`Added “${added.name}”`, 'ok')
+      toast(`Added ${parseName(added.name).title}`, 'ok')
       refresh()
     } catch (e2) {
       if (e2.status !== 401) err.textContent = e2.message
@@ -423,14 +520,17 @@
   // ---------- detail ----------
   let detailHash = null
   let detail = null
-  const RING = 213.63
+  const detailCover = buildCover()
+  $('#detail-cover').append(detailCover)
 
-  async function openDetail (infoHash) {
-    detailHash = infoHash
+  function openDetail (t) {
+    detailHash = t.infoHash
+    detail = null
     $('#detail-files').replaceChildren()
-    $('#detail-stats').replaceChildren()
+    renderedFilesFor = null
     openSheet('sheet-detail')
-    await refreshDetail()
+    renderDetail({ ...t, files: [] })
+    refreshDetail()
   }
 
   async function refreshDetail () {
@@ -449,47 +549,58 @@
     }
   }
 
-  function stat (label, value) {
-    return h('div', { class: 'stat' }, h('dt', { text: label }), h('dd', { text: value }))
-  }
-
   let renderedFilesFor = null
   function renderDetail (d) {
-    $('#detail-name').textContent = d.name
-    const pill = $('#detail-status')
-    pill.className = `pill s-${d.status}`
-    pill.textContent = STATUS_TEXT[d.status] || d.status
-    $('#detail-ring').className = `ring s-${d.status}`
-    $('#detail-ring-fill').style.strokeDashoffset = String(RING * (1 - (d.progress || 0)))
-    $('#detail-percent').textContent = d.status === 'metadata' ? '…' : pct(d.progress)
+    const { title, facts } = parseName(d.name)
+    const files = d.files || []
+    const done = isReady(d)
+    updateCover(detailCover, d)
+    $('#detail-name').textContent = title
+    $('#detail-meta').textContent = [...facts, d.length ? bytes(d.length) : null, d.fileCount > 1 ? count(d.fileCount, 'file') : null].filter(Boolean).join(' · ')
 
     const errBox = $('#detail-error')
     errBox.hidden = !d.error
     errBox.textContent = d.error || ''
 
-    $('#detail-stats').replaceChildren(
-      stat('Size', d.length ? bytes(d.length) : '—'),
-      stat('Downloaded', bytes(d.downloaded)),
-      stat('Download speed', speed(d.downloadSpeed)),
-      stat('Upload speed', speed(d.uploadSpeed)),
-      stat('Peers', String(d.peers)),
-      stat(d.status === 'downloading' ? 'Time left' : 'Added',
-        d.status === 'downloading' ? (eta(d.eta).replace(' left', '') || '—') : new Date(d.addedAt).toLocaleDateString())
-    )
+    $('#detail-progress').hidden = done || d.status === 'metadata'
+    $('#detail-percent').textContent = pct(d.progress)
+    $('#detail-left').textContent = d.status === 'paused' ? 'Paused' : eta(d.eta)
+    updatePieces(d)
+    $('#detail-piece-note').textContent = d.pieceCount
+      ? `${Math.floor(d.progress * d.pieceCount).toLocaleString()} of ${d.pieceCount.toLocaleString()} pieces, ${bytes(d.pieceLength)} each`
+      : ''
 
-    const running = d.status === 'downloading' || d.status === 'seeding' || d.status === 'metadata'
+    const figures = [['Seeds', d.seeds], ['Peers', d.peers - d.seeds], ['Down', speed(d.downloadSpeed)], ['Up', speed(d.uploadSpeed)]]
+    $('#detail-swarm').replaceChildren(...figures.map(([k, v]) => h('div', {}, h('dt', { text: k }), h('dd', { text: String(v) }))))
+
+    // One main button: open it if it can be opened, otherwise control it.
+    const main = mainFile(d)
+    const open = $('#detail-open')
+    open.hidden = !(d.status === 'seeding' && main)
+    if (!open.hidden) setButton(open, 'play', main.kind === 'image' ? 'View' : 'Play')
     const toggle = $('#detail-toggle')
-    toggle.replaceChildren(icon(running ? 'pause' : 'play'), running ? 'Pause' : 'Resume')
-    toggle.hidden = d.status === 'error' && /^Blocked/.test(d.error || '')
+    toggle.className = isRunning(d) ? 'secondary' : 'primary'
+    if (d.status === 'seeding') setButton(toggle, 'pause', 'Stop seeding')
+    else if (isRunning(d)) setButton(toggle, 'pause', 'Pause')
+    else setButton(toggle, d.status === 'error' ? 'retry' : 'play', d.status === 'error' ? 'Try again' : 'Resume')
+    toggle.hidden = isBlocked(d)
+
+    const info = [
+      ['Added', new Date(d.addedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'long' })],
+      ['Uploaded', join(bytes(d.uploaded), ratio(d))],
+      ['Info hash', d.infoHash],
+      ['Original name', d.name]
+    ]
+    $('#detail-info').replaceChildren(...info.map(([k, v]) => h('div', {}, h('dt', { text: k }), h('dd', { text: v }))))
 
     const list = $('#detail-files')
-    const files = d.files || []
+    $('#files-title').hidden = files.length === 0
     if (files.length === 0) {
-      list.replaceChildren(h('li', { class: 'muted small', text: d.status === 'metadata' ? 'The file list appears once a peer shares it.' : 'No files yet.' }))
+      list.replaceChildren()
       renderedFilesFor = null
       return
     }
-    const canOpen = running && d.status !== 'metadata'
+    const canOpen = isRunning(d) && d.status !== 'metadata'
     const key = `${d.infoHash}:${files.length}:${canOpen}`
     const LIMIT = 400
     if (renderedFilesFor !== key) {
@@ -500,43 +611,73 @@
         ? files[0].path.split('/')[0].length + 1
         : 0
       const rows = files.slice(0, LIMIT).map(f => fileRow(d, f, canOpen, f.path.slice(prefix)))
-      if (files.length > LIMIT) rows.push(h('li', { class: 'muted small', text: `…and ${files.length - LIMIT} more files` }))
+      if (files.length > LIMIT) rows.push(h('li', { class: 'file soft', text: `And ${count(files.length - LIMIT, 'more file')}` }))
       list.replaceChildren(...rows)
     }
     files.slice(0, LIMIT).forEach((f, i) => {
       const row = list.children[i]
-      if (!row || !row._bar) return
-      const p = f.progress == null ? 0 : f.progress
-      row._bar.style.width = `${p * 100}%`
-      row._barWrap.classList.toggle('done', p >= 1)
-      row._meta.textContent = f.progress == null ? bytes(f.length) : `${bytes(f.length)} · ${pct(p)}`
+      if (!row || !row._meta) return
+      const complete = f.progress >= 1
+      row.classList.toggle('is-waiting', !complete)
+      row._meta.textContent = f.progress == null || complete ? bytes(f.length) : `${pct(f.progress)} of ${bytes(f.length)}`
     })
   }
 
+  // Each square is a slice of the torrent; the more of it has arrived, the
+  // stronger the colour. Without live data it falls back to plain progress.
+  const CELLS = 336
+  function updatePieces (d) {
+    const box = $('#detail-pieces')
+    const map = d.pieces || '9'.repeat(Math.round(d.progress * CELLS)).padEnd(CELLS, '0')
+    while (box.children.length < map.length) box.append(h('i'))
+    while (box.children.length > map.length) box.lastChild.remove()
+    for (let i = 0; i < map.length; i++) {
+      const cell = map[i] === '0' ? '' : `p${map[i]}`
+      if (box.children[i].className !== cell) box.children[i].className = cell
+    }
+  }
+
+  /** The file "Play" should open: the biggest one this phone can show. */
+  function mainFile (d) {
+    let best = null
+    for (const f of d.files || []) {
+      const kind = mediaKind(f.name)
+      if (kind && (!best || f.length > best.length)) best = { ...f, kind }
+    }
+    return best
+  }
+
+  function setButton (el, iconName, label) {
+    if (el._label === label) return
+    el._label = label
+    el.replaceChildren(icon(iconName), label)
+  }
+
+  const fileUrl = (d, f) => `/api/torrents/${d.infoHash}/files/${f.index}`
   function fileRow (d, f, canOpen, shownPath) {
-    const url = `/api/torrents/${d.infoHash}/files/${f.index}`
-    const bar = h('span')
-    const barWrap = h('div', { class: 'file-bar' }, bar)
     const meta = h('div', { class: 'file-meta' })
-    const actions = h('div', { class: 'file-actions' })
+    const li = h('li', { class: 'file' },
+      h('div', { class: 'file-info' }, h('div', { class: 'file-name', text: shownPath || f.name }), meta))
+    li._meta = meta
     if (canOpen) {
       const kind = mediaKind(f.name)
       if (kind) {
-        const play = h('button', { class: 'icon-btn', type: 'button', 'aria-label': `Open ${f.name}` }, icon('play'))
-        play.addEventListener('click', () => openViewer(kind, url, f.name))
-        actions.append(play)
+        li.append(h('button', {
+          class: 'file-button',
+          type: 'button',
+          'aria-label': `Open ${f.name}`,
+          onclick: () => openViewer(kind, fileUrl(d, f), f.name)
+        }, icon(kind === 'image' ? 'image' : 'play')))
       }
-      actions.append(h('a', { class: 'icon-btn', href: `${url}?download=1`, download: '', 'aria-label': `Save ${f.name}` }, icon('save')))
+      li.append(h('a', { class: 'file-button', href: `${fileUrl(d, f)}?download=1`, download: '', 'aria-label': `Save ${f.name}` }, icon('save')))
     }
-    const li = h('li', { class: 'file' },
-      h('div', { class: 'file-info' }, h('div', { class: 'file-name', text: shownPath || f.name }), meta, barWrap),
-      actions)
-    li._bar = bar
-    li._barWrap = barWrap
-    li._meta = meta
     return li
   }
 
+  $('#detail-open').addEventListener('click', () => {
+    const f = detail && mainFile(detail)
+    if (f) openViewer(f.kind, fileUrl(detail, f), f.name)
+  })
   $('#detail-toggle').addEventListener('click', async () => {
     if (detail) await togglePause(detail)
   })
@@ -568,7 +709,7 @@
   $('#detail-remove').addEventListener('click', () => {
     if (!detail) return
     removeTarget = detail
-    $('#remove-name').textContent = detail.name
+    $('#remove-name').textContent = parseName(detail.name).title
     openSheet('sheet-remove')
   })
   async function doRemove (deleteFiles) {
@@ -593,7 +734,7 @@
     if (kind === 'video') el = h('video', { src: url, controls: true, playsinline: true, autoplay: true, preload: 'metadata' })
     else if (kind === 'audio') el = h('audio', { src: url, controls: true, autoplay: true })
     else el = h('img', { src: url, alt: name })
-    body.replaceChildren(el, h('p', { class: 'muted small', text: name }))
+    body.replaceChildren(el, h('p', { text: name }))
     $('#viewer').hidden = false
   }
   function closeViewer () {

@@ -17,25 +17,26 @@ function blocked (host) {
   return err
 }
 
-function safeLookup (hostname, options, callback) {
+const makeLookup = isBlocked => (hostname, options, callback) => {
   dns.lookup(hostname, { ...options, all: true }, (err, addresses) => {
     if (err) return callback(err)
     const list = Array.isArray(addresses) ? addresses : [{ address: addresses, family: options.family }]
     if (list.length === 0) return callback(new Error(`No address for ${hostname}`))
     for (const entry of list) {
-      if (isLocalOrPrivateHost(entry.address)) return callback(blocked(hostname))
+      if (isBlocked(entry.address)) return callback(blocked(hostname))
     }
     if (options.all) return callback(null, list)
     callback(null, list[0].address, list[0].family)
   })
 }
 
-export function installEgressGuard () {
-  const connector = buildConnector({ lookup: safeLookup, timeout: 15_000 })
+/** `isBlocked` can be swapped in tests; the app always uses the default. */
+export function installEgressGuard ({ isBlocked = isLocalOrPrivateHost } = {}) {
+  const connector = buildConnector({ lookup: makeLookup(isBlocked), timeout: 15_000 })
   const guardedConnect = (opts, callback) => {
     const host = (opts.hostname || '').replace(/^\[|\]$/g, '')
     // IP literals skip DNS, so check them here.
-    if (net.isIP(host) && isLocalOrPrivateHost(host)) {
+    if (net.isIP(host) && isBlocked(host)) {
       return queueMicrotask(() => callback(blocked(host), null))
     }
     return connector(opts, callback)

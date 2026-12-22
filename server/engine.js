@@ -14,6 +14,18 @@ import {
 
 const MAX_TORRENTS = 500
 const MAX_RATE = 10 * 1024 * 1024 * 1024 // bytes/s; anything above is "unlimited"
+const HISTORY_LENGTH = 90 // seconds of download speed kept for the graph
+const MAP_CELLS = 336 // squares in the piece map on the detail screen
+const MAX_COVER_BYTES = 4 * 1024 * 1024
+
+const KINDS = {
+  video: ['mp4', 'm4v', 'mov', 'mkv', 'avi', 'webm', 'mpg', 'mpeg', 'ts', 'wmv'],
+  audio: ['mp3', 'm4a', 'm4b', 'aac', 'flac', 'wav', 'ogg', 'opus'],
+  image: ['jpg', 'jpeg', 'png', 'gif', 'webp', 'tif', 'tiff'],
+  book: ['pdf', 'epub', 'mobi', 'azw3', 'cbz', 'cbr', 'txt'],
+  disc: ['iso', 'img', 'dmg']
+}
+const COVER_TYPES = ['jpg', 'jpeg', 'png', 'webp']
 
 export class Engine {
   constructor ({ downloadDir, dataDir, offline = false, natTraversal = false, log = console }) {
@@ -27,6 +39,7 @@ export class Engine {
     this.entries = new Map()
     this.settings = { downloadLimit: -1, uploadLimit: -1 }
     this._saveTimer = null
+    this.history = new Array(HISTORY_LENGTH).fill(0)
     this.Store = createSafeStoreClass(this.downloadDir, (infoHash, err) => this._onBlocked(infoHash, err))
   }
 
@@ -47,6 +60,11 @@ export class Engine {
       webSeeds: !this.offline
     })
     this.client.on('error', err => this.log.error('[engine]', err.message))
+    this._historyTimer = setInterval(() => {
+      this.history.push(Math.round(this.client.downloadSpeed))
+      this.history.shift()
+    }, 1000)
+    this._historyTimer.unref()
 
     let saved = null
     try {
@@ -127,6 +145,7 @@ export class Engine {
     const torrent = this.client.add(parsed, {
       path: this.downloadDir,
       store: this.Store,
+      strategy: 'rarest', // spreads scarce pieces, which keeps the swarm healthy
       destroyStoreOnDestroy: false
     })
     entry.torrent = torrent
@@ -138,6 +157,11 @@ export class Engine {
       entry.files = this._fileList(torrent.files)
       if (torrent.torrentFile) this._writeTorrentFile(entry.infoHash, torrent.torrentFile).catch(() => {})
       this._scheduleSave()
+    })
+    torrent.on('ready', () => {
+      // Fetch the artwork first so the list looks right straight away.
+      const cover = coverIndex(entry.files)
+      if (entry.torrent === torrent && cover !== null) torrent.files[cover]?.select(5)
     })
     torrent.on('done', () => {
       if (entry.torrent !== torrent) return
@@ -241,7 +265,8 @@ export class Engine {
   stats () {
     return {
       downloadSpeed: this.client ? Math.round(this.client.downloadSpeed) : 0,
-      uploadSpeed: this.client ? Math.round(this.client.uploadSpeed) : 0
+      uploadSpeed: this.client ? Math.round(this.client.uploadSpeed) : 0,
+      history: this.history
     }
   }
 
@@ -260,9 +285,9 @@ export class Engine {
       name: f.name,
       path: f.path,
       length: f.length,
-      progress: live?.[index] ? round(live[index].progress) : (entry.progress === 1 ? 1 : null)
+      progress: live?.[index] ? (live[index].done ? 1 : round(live[index].progress)) : (entry.progress === 1 ? 1 : null)
     }))
-    return { ...this._summary(entry), magnet: entry.magnet, files }
+    return { ...this._summary(entry), magnet: entry.magnet, files, ...this._pieces(entry) }
   }
 
   /** The live WebTorrent file object for streaming, or an error explaining why not. */
@@ -278,10 +303,20 @@ export class Engine {
     return torrent.files[index]
   }
 
+  _pieces (entry) {
+    const t = entry.torrent
+    if (!t || t.destroyed || !t.ready) return { pieces: null, pieceCount: null, pieceLength: null }
+    return {
+      pieces: t.done ? null : pieceMap(t.bitfield, t.pieces.length, MAP_CELLS),
+      pieceCount: t.pieces.length,
+      pieceLength: t.pieceLength
+    }
+  }
+
   _summary (entry) {
     const t = entry.torrent
     const live = Boolean(t && !t.destroyed)
-    if (live && t.ready) entry.progress = round(t.progress)
+    if (live && t.ready) entry.progress = t.done ? 1 : round(t.progress)
     const status = entry.error
       ? 'error'
       : entry.paused
@@ -291,6 +326,7 @@ export class Engine {
           : !t.ready
             ? 'metadata'
             : t.done ? 'seeding' : 'downloading'
+    const cover = live && t.ready ? coverIndex(entry.files) : null
     const remaining = live && t.ready && !t.done ? t.timeRemaining : null
     return {
       infoHash: entry.infoHash,
@@ -304,11 +340,15 @@ export class Engine {
       downloadSpeed: live ? Math.round(t.downloadSpeed) : 0,
       uploadSpeed: live ? Math.round(t.uploadSpeed) : 0,
       peers: live ? t.numPeers : 0,
+      seeds: live ? t.wires.filter(w => w.isSeeder).length : 0,
       eta: Number.isFinite(remaining) && remaining > 0 ? Math.round(remaining) : null,
       ratio: live && t.ready && entry.length ? round(t.uploaded / entry.length) : null,
       addedAt: entry.addedAt,
       completedAt: entry.completedAt,
-      fileCount: entry.files ? entry.files.length : null
+      fileCount: entry.files ? entry.files.length : null,
+      kind: mainKind(entry.files),
+      // Only offered once the picture has fully arrived and been verified.
+      cover: cover !== null && t.files[cover]?.done ? cover : null
     }
   }
 
@@ -403,9 +443,47 @@ export class Engine {
   async close () {
     clearTimeout(this._saveTimer)
     this._saveTimer = null
+    clearInterval(this._historyTimer)
     await this.save().catch(() => {})
     if (this.client) await new Promise(resolve => this.client.destroy(() => resolve()))
   }
+}
+
+const extension = name => path.extname(name).slice(1).toLowerCase()
+
+/** What a torrent mostly is, judged by which kind of file takes up most space. */
+export function mainKind (files) {
+  const totals = {}
+  for (const f of files || []) {
+    const ext = extension(f.name)
+    const kind = Object.keys(KINDS).find(k => KINDS[k].includes(ext)) || 'other'
+    totals[kind] = (totals[kind] || 0) + f.length
+  }
+  return Object.keys(totals).sort((a, b) => totals[b] - totals[a])[0] || 'other'
+}
+
+/** Which parts have arrived, as one digit per cell: 0 is nothing, 1-8 is partly there, 9 is complete. */
+export function pieceMap (bitfield, count, cells) {
+  const n = Math.min(cells, count)
+  let map = ''
+  for (let c = 0; c < n; c++) {
+    const from = Math.floor(c * count / n)
+    const to = Math.floor((c + 1) * count / n)
+    let have = 0
+    for (let i = from; i < to; i++) if (bitfield.get(i)) have++
+    map += have === to - from ? 9 : Math.ceil(have / (to - from) * 8)
+  }
+  return map
+}
+
+/** Index of the picture to use as artwork, or null. Named covers win, then the only picture. */
+export function coverIndex (files) {
+  const pictures = (files || [])
+    .map((f, index) => ({ index, name: f.name, length: f.length }))
+    .filter(f => COVER_TYPES.includes(extension(f.name)) && f.length > 0 && f.length <= MAX_COVER_BYTES)
+  const named = pictures.find(f => /^(cover|poster|folder|front|album|artwork)\b/i.test(f.name))
+  if (named) return named.index
+  return pictures.length === 1 ? pictures[0].index : null
 }
 
 function round (n) {
