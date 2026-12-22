@@ -6,6 +6,7 @@ use common::{HASH, torrent};
 use electromagnet::engine::{cover_index, main_kind, piece_map};
 use electromagnet::meta::{File, Meta};
 use electromagnet::storage;
+use electromagnet::trackers::more_trackers;
 use electromagnet::text::{disk_part, display_name, filter_trackers, filter_web_seeds, is_private_host, parse_magnet};
 
 #[test]
@@ -173,4 +174,18 @@ fn the_piece_map_shows_which_parts_have_arrived() {
     assert_eq!(piece_map(100, 1, |i| i == 0), "1"); // a little is never shown as nothing
     assert_eq!(piece_map(100, 1, |i| i > 0), "8"); // almost is never shown as complete
     assert_eq!(piece_map(5000, 72, |_| false), "0".repeat(72));
+}
+
+#[test]
+fn private_torrents_are_only_mentioned_to_their_own_tracker() {
+    let own = |n: usize| (0..n).map(|i| format!("https://t{i}.example.org/announce")).collect::<Vec<_>>();
+    assert_eq!(more_trackers(&own(1), true).count(), 0);
+    assert_eq!(more_trackers(&own(1), false).count(), 4);
+    assert_eq!(more_trackers(&own(4), false).count(), 0, "it has enough of its own");
+    let known: Vec<String> = more_trackers(&[], false).take(1).map(str::to_owned).collect();
+    assert_eq!(more_trackers(&known, false).count(), 3, "none twice");
+    let file = |end: &str| format!("d4:infod6:lengthi5e4:name1:x12:piece lengthi16384e6:pieces20:{}{end}ee", "x".repeat(20));
+    assert!(Meta::read(file("7:privatei1e").as_bytes()).unwrap().private);
+    assert!(!Meta::read(file("7:privatei0e").as_bytes()).unwrap().private);
+    assert!(!Meta::read(file("").as_bytes()).unwrap().private);
 }

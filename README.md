@@ -74,6 +74,7 @@ These are the protections built in. The tests in `engine/tests` cover most of th
   - File paths are checked twice (when the torrent is added, and again in the storage layer), so nothing can be written outside the downloads folder.
   - Trackers, web seeds and "exact source" links that point at your own network are dropped.
   - Tracker and web seed requests over HTTP are checked against private IP ranges, including after DNS lookups and redirects, so a torrent can't use them to probe your router or other devices. UDP trackers are checked the same way. WebSocket trackers aren't used.
+  - Torrents that name fewer than four trackers also use four well-known public ones, to find people faster. Private torrents never do.
   - Peer addresses hard-coded into magnet links are ignored.
   - Uploads are limited in size, file count and piece size.
 - **Search.** Built-in search only contacts `https://archive.org` and its subdomains, refuses redirects anywhere else, limits how much it reads, and strips anything typed down to plain words. Pictures are checked by their contents.

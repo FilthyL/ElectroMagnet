@@ -27,7 +27,7 @@ use crate::http::Http;
 use crate::meta::{File, Meta};
 use crate::storage::{self, Folder};
 use crate::text::{Checked, InputError, Magnet, display_name, extension, is_info_hash, parse_magnet};
-use crate::trackers::Trackers;
+use crate::trackers::{Trackers, more_trackers};
 use crate::webseed::WebSeeds;
 
 type ManagedTorrentHandle = Arc<ManagedTorrent>;
@@ -38,13 +38,6 @@ const MIN_RATE: u32 = 16 * 1024; // one block, the least that can be asked for a
 const HISTORY_LENGTH: usize = 90; // seconds of download speed kept for the graph
 const MAP_CELLS: usize = 336; // squares in the piece map on the detail screen
 const MAX_COVER_BYTES: u64 = 4 * 1024 * 1024;
-/// Public meeting points, added to public torrents that name few of their own. They speed up finding people.
-const TRACKERS: [&str; 4] = [
-    "udp://tracker.opentrackr.org:1337/announce",
-    "udp://open.stealth.si:80/announce",
-    "udp://tracker.torrent.eu.org:451/announce",
-    "udp://exodus.desync.com:6969/announce",
-];
 const BLOCKED: &str = "Blocked: this torrent tried to write files outside your downloads folder.";
 
 const KINDS: [(&str, &[&str]); 6] = [
@@ -436,8 +429,7 @@ impl Engine {
 
     /// Where to ask for people who share a torrent.
     fn meeting_points(&self, own: &[String], private: bool) -> Vec<String> {
-        let more = TRACKERS.iter().filter(|t| !private && own.len() < TRACKERS.len() && !own.iter().any(|o| o == *t));
-        own.iter().map(|t| self.trackers.stand_in(t)).chain(more.map(|t| (*t).to_owned())).collect()
+        own.iter().map(|t| self.trackers.stand_in(t)).chain(more_trackers(own, private).map(str::to_owned)).collect()
     }
 
     /// Asks other people what a magnet link contains. Keeps trying until it is
