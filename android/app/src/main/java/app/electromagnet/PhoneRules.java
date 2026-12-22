@@ -1,6 +1,8 @@
 package app.electromagnet;
 
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -29,10 +31,11 @@ final class PhoneRules {
         // A VPN also says what it runs over.
         if (rules.optBoolean("wifiOnly") && (now == null
                 || !(now.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || now.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)))) return "wifi";
-        BatteryManager battery = context.getSystemService(BatteryManager.class);
-        if (battery.isCharging()) return "";
+        // What Android itself shows. Asking the battery directly gives odd answers on some phones.
+        Intent battery = context.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        if (battery == null || battery.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0) return "";
         if (rules.optBoolean("chargingOnly")) return "charging";
-        int level = battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
-        return rules.optBoolean("batterySaver") && level > 0 && level < LOW_BATTERY ? "battery" : "";
+        int level = battery.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) * 100 / Math.max(1, battery.getIntExtra(BatteryManager.EXTRA_SCALE, 100));
+        return rules.optBoolean("batterySaver") && level >= 0 && level < LOW_BATTERY ? "battery" : "";
     }
 }

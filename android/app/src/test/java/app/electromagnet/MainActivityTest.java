@@ -256,12 +256,13 @@ public class MainActivityTest {
         PhoneRules.reason(app, new JSONObject());
         assertNull(networks.getBoundNetworkForProcess());
 
-        BatteryManager battery = app.getSystemService(BatteryManager.class);
-        shadowOf(battery).setIsCharging(false);
-        shadowOf(battery).setIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY, 15);
+        Intent battery = new Intent(Intent.ACTION_BATTERY_CHANGED).putExtra(BatteryManager.EXTRA_SCALE, 100);
+        app.sendStickyBroadcast(battery.putExtra(BatteryManager.EXTRA_PLUGGED, 0).putExtra(BatteryManager.EXTRA_LEVEL, 19));
         assertEquals("charging", PhoneRules.reason(app, new JSONObject("{\"chargingOnly\":true}")));
         assertEquals("battery", PhoneRules.reason(app, new JSONObject("{\"batterySaver\":true}")));
-        shadowOf(battery).setIsCharging(true);
+        app.sendStickyBroadcast(battery.putExtra(BatteryManager.EXTRA_LEVEL, 20));
+        assertEquals("", PhoneRules.reason(app, new JSONObject("{\"batterySaver\":true}")));
+        app.sendStickyBroadcast(battery.putExtra(BatteryManager.EXTRA_LEVEL, 5).putExtra(BatteryManager.EXTRA_PLUGGED, BatteryManager.BATTERY_PLUGGED_USB));
         assertEquals("", PhoneRules.reason(app, new JSONObject("{\"batterySaver\":true,\"chargingOnly\":true}")));
     }
 

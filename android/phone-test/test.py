@@ -147,6 +147,24 @@ def tap(text):
     shell(f'input tap {x} {y}')
 
 
+def press(text):
+    """Presses a button in a notification, opening the notification first if needed."""
+    def there():
+        button = find(text)
+        if not button:
+            folded = find('ElectroMagnet') or find('(?i:downloading .* torrent.*|everything is paused)')
+            opener = find('(?i:expand.*)')
+            if opener:
+                shell(f'input tap {opener[0]} {opener[1]}')
+            elif folded:
+                shell(f'input swipe {folded[0]} {folded[1]} {folded[0]} {folded[1] + 400} 300')
+            time.sleep(2)
+        return button
+
+    x, y = wait(f'"{text}" is in the notification', there)
+    shell(f'input tap {x} {y}')
+
+
 def ready():
     wait('the phone has started', lambda: shell('getprop sys.boot_completed', ok=False) == '1', 240)
     adb('root', ok=False)
@@ -232,15 +250,16 @@ def main():
     shell('svc wifi enable')
     wait('it goes on with Wi-Fi', lambda: state()['status'] == 'downloading', 90)
     api('settings', {'wifiOnly': False, 'batterySaver': True})
-    shell('dumpsys battery unplug; dumpsys battery set level 9')
+    shell('dumpsys battery unplug; dumpsys battery set level 18')
     wait('it stops with a low battery', lambda: state()['waitingFor'] == 'battery', 40)
+    passed('it waits for Wi-Fi, and stops with a low battery')
     shell('dumpsys battery reset')
     wait('it goes on with the charger', lambda: state()['status'] == 'downloading', 40)
     api('settings', {'batterySaver': False})
     shell('cmd statusbar expand-notifications')
-    tap('(?i:pause)')
+    press('(?i:pause)')
     wait('the notification pauses everything', lambda: state()['waitingFor'] == 'all', 30)
-    tap('(?i:resume)')
+    press('(?i:resume)')
     wait('and lets it go on', lambda: state()['status'] == 'downloading', 40)
     shell('cmd statusbar collapse')
     keeps_going('after waiting for Wi-Fi, the battery and the notification')
