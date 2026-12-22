@@ -1,0 +1,241 @@
+#!/usr/bin/env python3
+"""Uses the real app on an emulated phone and checks that it keeps downloading
+however the phone tries to stop it.
+
+  test.py app.apk              downloads a free film from the Internet Archive
+  test.py app.apk x.torrent    uses this torrent; someone must connect to port 14240
+
+The emulator has to allow "adb root", which images without Google Play do.
+"""
+import http.cookiejar
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+APP = 'app.electromagnet'
+DATA = f'/data/user/0/{APP}/no_backup/data'
+ADB = os.path.join(os.environ.get('ANDROID_HOME', ''), 'platform-tools/adb')
+SLOW = float(os.environ.get('SLOW', 1))  # for emulators without hardware help
+LIMIT = 150_000  # bytes a second, so there is time to test
+web = None
+
+
+def adb(*args, ok=True, time_limit=120):
+    done = subprocess.run([ADB, *args], capture_output=True, text=True, timeout=time_limit * SLOW)
+    if ok and done.returncode:
+        raise SystemExit(f'adb {args}: {done.stdout}{done.stderr}')
+    return done.stdout.strip()
+
+
+def shell(command, **more):
+    return adb('shell', command, **more)
+
+
+def wait(what, look, seconds=60):
+    end = time.time() + seconds * SLOW
+    while time.time() < end:
+        try:
+            found = look()
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            found = None
+        if found:
+            return found
+        time.sleep(1)
+    print(shell('logcat -d -t 200 | grep -iE "electromagnet|engine|FATAL|AndroidRuntime|ActivityManager" | tail -40', ok=False))
+    raise SystemExit(f'FAILED: {what}')
+
+
+def passed(what):
+    print(f'ok  {what}', flush=True)
+
+
+def connect():
+    """Signs in to the engine with the key from the app's private storage."""
+    global web
+    shell('true')
+    for port in (8787, 4240):
+        adb('forward', f'tcp:{port + 10000}', f'tcp:{port}')
+    web = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    api('login', {'secret': json.loads(shell(f'cat {DATA}/secret.json'))['token']})
+
+
+def api(path, body=None, method=None, kind='application/json'):
+    data = json.dumps(body).encode() if isinstance(body, dict) else body
+    headers = {'X-Electromagnet': '1', 'Host': '127.0.0.1:8787', 'Origin': 'http://127.0.0.1:8787', 'Content-Type': kind}
+    request = urllib.request.Request(f'http://127.0.0.1:18787/api/{path}', data, headers, method=method)
+    try:
+        with web.open(request, timeout=30 * SLOW) as reply:
+            return json.loads(reply.read())
+    except urllib.error.HTTPError as e:
+        raise ValueError(f'{path}: {e.code} {e.read()[:300]}') from e
+
+
+def engine():
+    connect()
+    return True
+
+
+def state():
+    return api('torrents')['torrents'][0]
+
+
+def keeps_going(what, seconds=15):
+    before = wait(f'{what}: the engine answers', state)
+    assert before['status'] == 'downloading', before
+    time.sleep(seconds * SLOW)
+    after = wait(f'{what}: the engine still answers', state)
+    moved = after['downloaded'] - before['downloaded']
+    if moved < LIMIT * seconds * SLOW / 6:
+        print(before, after)
+        raise SystemExit(f'FAILED: {what}: only {moved} bytes in {seconds * SLOW:.0f} s')
+    passed(f'{what} ({moved // 1000} KB more in {seconds * SLOW:.0f} s)')
+
+
+def in_foreground():
+    return 'isForeground=true' in shell(f'dumpsys activity services {APP}')
+
+
+def process():
+    return shell(f'pidof {APP}', ok=False)
+
+
+def screen():
+    shell('uiautomator dump /data/local/tmp/ui.xml', ok=False)
+    return shell('cat /data/local/tmp/ui.xml', ok=False)
+
+
+def find(text):
+    """The middle of whatever shows this text."""
+    match = re.search(rf'(?:text|content-desc)="{text}"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', screen())
+    if match:
+        left, top, right, bottom = map(int, match.groups())
+        return (left + right) // 2, (top + bottom) // 2
+
+
+def tap(text):
+    x, y = wait(f'"{text}" is on the screen', lambda: find(text))
+    shell(f'input tap {x} {y}')
+
+
+def ready():
+    wait('the phone has started', lambda: shell('getprop sys.boot_completed', ok=False) == '1', 240)
+    adb('root', ok=False)
+    time.sleep(3)
+    adb('wait-for-device')
+    # The storage appears a little later than the phone itself.
+    wait('the storage is there', lambda: 'Download' in shell('ls /sdcard', ok=False), 120)
+
+
+def main():
+    ready()
+    adb('uninstall', APP, ok=False)
+    shell('rm -rf /sdcard/Download/ElectroMagnet')
+    adb('install', '-r', sys.argv[1], time_limit=300)
+    version = int(shell('getprop ro.build.version.sdk'))
+    if version >= 33:
+        shell(f'pm grant {APP} android.permission.POST_NOTIFICATIONS')
+    shell(f'am start -W -n {APP}/.MainActivity')
+    wait('the engine starts', engine, 90)
+    passed(f'the app starts (Android API {version})')
+    listening = shell('cat /proc/net/tcp').lower()
+    assert '0100007f:2253' in listening and '00000000:2253' not in listening, 'the engine must only answer inside the phone'
+    passed('the engine only answers inside the phone')
+
+    api('settings', {'downloadLimit': LIMIT})
+    if len(sys.argv) > 2:
+        with open(sys.argv[2], 'rb') as file:
+            api('torrents', file.read(), kind='application/x-bittorrent')
+    else:
+        found = api('search?kind=video&q=nosferatu')['results']
+        pick = min((r for r in found if (r.get('size') or 0) > 60_000_000), key=lambda r: r['size'])
+        print(f'    {len(found)} results, picked {pick["title"]} ({pick["size"] // 1_000_000} MB)')
+        api('search', {'id': pick['id'], 'title': pick['title'], 'source': pick.get('source') or ''})
+        passed('search and add, from the real Internet Archive')
+    wait('the download starts', lambda: state()['downloaded'] > 0, 120)
+    passed('the download starts')
+
+    wait('it asks to run in the background', lambda: 'RequestIgnoreBatteryOptimizations' in shell('dumpsys activity activities'), 30)
+    tap('(?i:allow)')
+    wait('the battery saver leaves it alone', lambda: APP in shell('dumpsys deviceidle whitelist'), 20)
+    passed('it asks once to run in the background, and that works')
+    wait('the notification', in_foreground, 20)
+    keeps_going('app open')
+
+    shell('input keyevent HOME')
+    keeps_going('another app on the screen')
+
+    shell('input keyevent SLEEP; dumpsys battery unplug; dumpsys deviceidle enable; dumpsys deviceidle force-idle deep')
+    assert shell('dumpsys deviceidle get deep') == 'IDLE'
+    keeps_going('screen off and the phone in deep sleep', 30)
+    shell('dumpsys deviceidle unforce; dumpsys battery reset; input keyevent WAKEUP; wm dismiss-keyguard')
+
+    shell(f'am start -W -n {APP}/.MainActivity; input keyevent HOME')
+    task = re.search(rf'taskId=(\d+).*?{APP}|#(\d+)[^\n]*{APP}', shell('am stack list'))
+    old = process()
+    shell(f'am stack remove {task[1] or task[2]}')
+    time.sleep(3)
+    assert f'{APP}/.MainActivity' not in shell('am stack list'), 'the app should be closed'
+    keeps_going('app swiped away' + ('' if process() == old else ' (restarted)'))
+
+    old = process()
+    shell(f'kill -9 {old}')
+    wait('Android restarts it', lambda: process() not in ('', old), 60)
+    wait('the engine is back', engine, 60)
+    wait('it carries on', lambda: state()['status'] == 'downloading' and in_foreground(), 60)
+    keeps_going('killed by Android, then restarted by itself')
+
+    adb('reboot')
+    time.sleep(10)
+    adb('wait-for-device', time_limit=300)
+    ready()
+    wait('it starts with the phone', process, 120)
+    wait('the engine is back', engine, 90)
+    wait('it carries on', lambda: state()['status'] == 'downloading' and in_foreground(), 90)
+    keeps_going('phone restarted, app never opened')
+
+    shell(f'input keyevent WAKEUP; wm dismiss-keyguard; am start -W -n {APP}/.MainActivity')
+    name = '[^"]*' + re.escape(state()['name'].split('.')[0].split(' ')[0]) + '[^"]*'
+    x, y = wait('the torrent is on the screen', lambda: find(name), 60)
+    shell(f'input swipe {x} {y} {x} {y} 900')
+    wait('holding it opens the menu', lambda: find('Remove and delete files'), 30)
+    for line in ('Pause', 'Details', 'Copy magnet link', 'Remove from the list'):
+        assert find(line), line
+    with open('menu.png', 'wb') as file:
+        file.write(subprocess.run([ADB, 'exec-out', 'screencap', '-p'], capture_output=True, timeout=60 * SLOW).stdout)
+    tap('Pause')
+    wait('pause works', lambda: state()['status'] == 'paused', 20)
+    wait('the notification goes away', lambda: not in_foreground(), 20)
+    passed('press and hold opens the menu, and Pause works')
+
+    api('settings', {'downloadLimit': -1})
+    api(f'torrents/{state()["infoHash"]}/resume', {}, 'POST')
+    shell('input keyevent HOME')
+    wait('it finishes', lambda: state()['status'] == 'seeding', 400)
+    wait('it says so', lambda: 'pkg=' + APP in shell('dumpsys notification --noredact') and 'Finished downloading' in shell('dumpsys notification --noredact'), 30)
+    wait('the phone may sleep again', lambda: not in_foreground() and 'electromagnet:download' not in shell('dumpsys power | grep -A20 "Wake Locks"', ok=False), 30)
+    passed('it finishes in the background, says so, and lets the phone sleep')
+
+    torrent = api(f'torrents/{state()["infoHash"]}')
+    folder = '/sdcard/Download/ElectroMagnet' if version >= 30 else f'/sdcard/Android/data/{APP}/files/Download'
+    for file in torrent['files']:
+        size = shell(f"stat -c %s '{folder}/" + file['path'].replace("'", "'\\''") + "'")
+        assert int(size) == file['length'], file
+    passed(f'all {len(torrent["files"])} files are in Downloads')
+
+    shell(f'am start -W -n {APP}/.MainActivity')
+    x, y = wait('the torrent is on the screen', lambda: find(name), 60)
+    shell(f'input swipe {x} {y} {x} {y} 900')
+    tap('Remove and delete files')
+    tap('Tap again to delete the files')
+    wait('it is gone', lambda: not api('torrents')['torrents'], 20)
+    wait('the files are gone', lambda: not shell(f'find {folder} -type f', ok=False), 20)
+    passed('remove and delete files')
+    print('ALL PASSED')
+
+
+main()
