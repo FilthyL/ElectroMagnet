@@ -46,7 +46,8 @@ def wait(what, look, seconds=60):
         if found:
             return found
         time.sleep(1)
-    print(shell('logcat -d -t 200 | grep -iE "electromagnet|engine|FATAL|AndroidRuntime|ActivityManager" | tail -40', ok=False))
+    print(shell('logcat -d -t 2000 | grep -iE "electromagnet|chromium|FATAL|AndroidRuntime" | tail -40', ok=False))
+    print('On the screen:', re.findall(r'(?:text|content-desc)="([^"]+)"', screen()))
     raise SystemExit(f'FAILED: {what}')
 
 
@@ -58,8 +59,7 @@ def connect():
     """Signs in to the engine with the key from the app's private storage."""
     global web
     shell('true')
-    for port in (8787, 4240):
-        adb('forward', f'tcp:{port + 10000}', f'tcp:{port}')
+    adb('forward', 'tcp:18787', 'tcp:8787')
     web = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
     api('login', {'secret': json.loads(shell(f'cat {DATA}/secret.json', ok=False))['token']})
 
@@ -77,6 +77,14 @@ def api(path, body=None, method=None, kind='application/json'):
 
 def engine():
     connect()
+    if len(sys.argv) > 2:
+        # Other people reach the app on a port that changes at every start.
+        user = shell(f'stat -c %u /data/user/0/{APP}')
+        rows = [line.split() for line in shell('cat /proc/net/tcp /proc/net/tcp6').splitlines()]
+        ports = [int(r[1].split(':')[1], 16) for r in rows if r[3] == '0A' and r[7] == user and set(r[1].split(':')[0]) == {'0'}]
+        if not ports:
+            return False
+        adb('forward', 'tcp:14240', f'tcp:{ports[0]}')
     return True
 
 
@@ -141,7 +149,8 @@ def main():
         shell(f'pm grant {APP} android.permission.POST_NOTIFICATIONS')
     shell(f'am start -W -n {APP}/.MainActivity')
     wait('the engine starts', engine, 90)
-    passed(f'the app starts (Android API {version})')
+    viewer = re.search(r'Current WebView package[^:]*: \(([^)]*)\)', shell('dumpsys webviewupdate'))
+    passed(f'the app starts (Android API {version}, web viewer {viewer and viewer[1]})')
     listening = shell('cat /proc/net/tcp').lower()
     assert '0100007f:2253' in listening and '00000000:2253' not in listening, 'the engine must only answer inside the phone'
     passed('the engine only answers inside the phone')
@@ -187,7 +196,8 @@ def main():
     wait('Android restarts it', lambda: process() not in ('', old), 60)
     wait('the engine is back', engine, 60)
     wait('it carries on', lambda: state()['status'] == 'downloading' and in_foreground(), 60)
-    keeps_going('killed by Android, then restarted by itself')
+    # Only whole pieces count, and those on their way begin again.
+    keeps_going('killed by Android, then restarted by itself', 45)
 
     adb('reboot')
     time.sleep(10)
@@ -196,7 +206,7 @@ def main():
     wait('it starts with the phone', process, 120)
     wait('the engine is back', engine, 90)
     wait('it carries on', lambda: state()['status'] == 'downloading' and in_foreground(), 90)
-    keeps_going('phone restarted, app never opened')
+    keeps_going('phone restarted, app never opened', 45)
 
     shell(f'input keyevent WAKEUP; wm dismiss-keyguard; am start -W -n {APP}/.MainActivity')
     name = '[^"]*' + re.escape(state()['name'].split('.')[0].split(' ')[0]) + '[^"]*'

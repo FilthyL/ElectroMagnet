@@ -7,6 +7,14 @@
   const $ = sel => document.querySelector(sel)
   const POLL_MS = 1000
 
+  // Phones that never updated their web viewer still have one from 2019.
+  if (!Element.prototype.replaceChildren) {
+    Element.prototype.replaceChildren = function (...nodes) {
+      this.textContent = ''
+      this.append(...nodes)
+    }
+  }
+
   // True inside the Android app, where the torrent engine runs on the phone itself.
   const onPhone = / ElectromagnetPhone$/.test(navigator.userAgent)
 
@@ -149,7 +157,7 @@
       showLogin()
       throw new ApiError('Please sign in.', 401)
     }
-    if (!res.ok) throw new ApiError(data?.error || 'Something went wrong.', res.status)
+    if (!res.ok) throw new ApiError((data && data.error) || 'Something went wrong.', res.status)
     return data
   }
 
@@ -347,7 +355,7 @@
       cancel()
       if (afterHold) return // Android reports the same hold a second time as a right-click
       afterHold = true
-      navigator.vibrate?.(12)
+      if (navigator.vibrate) navigator.vibrate(12)
       act()
     }
     el.addEventListener('pointerdown', e => {
@@ -932,7 +940,7 @@
     return ok
   }
   $('#detail-copy').addEventListener('click', async () => {
-    if (!detail?.magnet) return
+    if (!detail || !detail.magnet) return
     toast(await copyText(detail.magnet) ? 'Magnet link copied' : 'Could not copy on this device', 'ok')
   })
 
@@ -996,7 +1004,7 @@
   $('#menu-detail').addEventListener('click', () => openDetail(torrents.find(t => t.infoHash === menuFor.infoHash) || menuFor))
   $('#menu-copy').addEventListener('click', async () => {
     const d = await menuDetail
-    const copied = d?.magnet && await copyText(d.magnet)
+    const copied = d && d.magnet && await copyText(d.magnet)
     closeSheet()
     toast(copied ? 'Magnet link copied' : 'Could not copy the link', copied ? 'ok' : 'err')
   })
