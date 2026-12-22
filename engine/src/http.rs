@@ -26,6 +26,7 @@ use url::Url;
 use crate::text::is_private_ip;
 
 const MAX_REDIRECTS: usize = 4;
+const SLOW: Duration = Duration::from_secs(3);
 const SMALL: usize = 64 * 1024;
 const ANSWER_TIME: Duration = Duration::from_secs(30);
 const CONNECT_TIME: Duration = Duration::from_secs(10);
@@ -94,7 +95,11 @@ fn network(e: impl std::fmt::Display) -> Failure {
 pub fn guarded(blocked: fn(IpAddr) -> bool) -> Dial {
     Arc::new(move |host, port| {
         Box::pin(async move {
+            let begin = Instant::now();
             let found: Vec<_> = tokio::net::lookup_host((host.as_str(), port)).await?.collect();
+            if begin.elapsed() > SLOW {
+                crate::log(&format!("slow: looking up {host} took {:.1?}", begin.elapsed()));
+            }
             if found.is_empty() || found.iter().any(|a| blocked(a.ip())) {
                 return Err(io::Error::new(io::ErrorKind::PermissionDenied, "private address"));
             }
@@ -228,6 +233,7 @@ impl Http {
             }
             request.body(Empty::<Bytes>::new()).map_err(network)
         };
+        let begin = Instant::now();
         // A connection kept from earlier may have been closed by the other side.
         while let Some(mut sender) = self.reuse(&key) {
             if sender.ready().await.is_ok()
@@ -239,7 +245,11 @@ impl Http {
         let mut sender = tokio::time::timeout(CONNECT_TIME, self.connect(host, port, secure))
             .await
             .unwrap_or_else(|_| Err(network("could not connect in time")))?;
+        let connected = begin.elapsed();
         let response = tokio::time::timeout(ANSWER_TIME, sender.send_request(request()?)).await.map_err(|_| network("no answer"))?.map_err(network)?;
+        if begin.elapsed() > SLOW {
+            crate::log(&format!("slow: {host} took {connected:.1?} to connect and {:.1?} to answer", begin.elapsed() - connected));
+        }
         Ok((response, sender, key))
     }
 

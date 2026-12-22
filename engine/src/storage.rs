@@ -4,7 +4,7 @@
 //! stay open, so a torrent with thousands of files can't use up the system's.
 
 use std::any::TypeId;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::path::{Component, Path, PathBuf};
@@ -27,6 +27,7 @@ const MAX_WRONG: usize = 16;
 /// The system's number for "no such device", used when a chosen folder is gone.
 pub const NO_DEVICE: i32 = 19;
 const NOT_ALLOWED: i32 = 13;
+const NO_SPACE: i32 = 28;
 
 /// Opens files in a folder that was chosen with the phone's own folder picker.
 /// Only the phone's system can reach those, so the app does it for us.
@@ -111,6 +112,7 @@ impl Place {
 
     fn can_use(&self, meta: &Meta, files: &[meta::File]) -> io::Result<bool> {
         let (mut start, mut proven, mut unsure) = (0, false, false);
+        let mut tried = HashSet::new();
         for file in files {
             let from = start;
             start += file.length;
@@ -119,7 +121,19 @@ impl Place {
             }
             let there = match self.open(&file.path, false) {
                 Ok(there) => there,
-                Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                    // Some phones say so about files that are only hidden from this app.
+                    let folder = file.path.rfind('/').map_or("", |slash| &file.path[..slash]);
+                    if tried.insert(folder.to_owned()) || self.has_folder(folder) {
+                        match self.open(&file.path, true) {
+                            Ok(new) => drop(new),
+                            Err(e) if e.raw_os_error() == Some(NO_SPACE) => return Err(e),
+                            Err(_) => return Ok(false),
+                        }
+                        self.delete(std::slice::from_ref(file));
+                    }
+                    continue;
+                }
                 Err(e) if e.raw_os_error() == Some(NO_DEVICE) => return Err(e),
                 Err(_) => return Ok(false),
             };
@@ -131,6 +145,13 @@ impl Place {
             }
         }
         Ok(proven || !unsure)
+    }
+
+    fn has_folder(&self, folder: &str) -> bool {
+        match self {
+            Place::Downloads(root) => !folder.is_empty() && root.join(folder).is_dir(),
+            Place::Picked(..) => false, // nothing is hidden there
+        }
     }
 
     /// Whether a file that is already there is an earlier download of this one,

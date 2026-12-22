@@ -33,6 +33,12 @@ jobs:
           rustup default 1.97.0
           (cd old && npm ci --silent)
           (cd engine && cargo build --release --locked --bin electromagnet)
+      - name: First searches after a fresh start
+        run: |
+          for i in 1 2 3 4 5 6 7 8; do
+            python3 .github/speed/search.py old 8901 node old/server/index.js
+            python3 .github/speed/search.py new 8902 engine/target/release/electromagnet
+          done
       - name: Race
         run: |
           python3 .github/speed/race.py old node old/server/index.js

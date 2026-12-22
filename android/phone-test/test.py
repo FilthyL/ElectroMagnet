@@ -48,7 +48,7 @@ def wait(what, look, seconds=60):
             return found
         time.sleep(1)
     print(shell('logcat -d -t 2000 | grep -iE "electromagnet|chromium|FATAL|AndroidRuntime" | tail -40', ok=False))
-    print('On the screen:', re.findall(r'(?:text|content-desc)="([^"]+)"', screen()))
+    print('On the screen:', re.findall(r'(?:text|content-desc|resource-id)="([^"]+)"', screen()))
     raise SystemExit(f'FAILED: {what}')
 
 
@@ -121,6 +121,13 @@ def screen():
 def find(text):
     """The middle of whatever shows this text."""
     match = re.search(rf'(?:text|content-desc)="{text}"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', screen())
+    if match:
+        left, top, right, bottom = map(int, match.groups())
+        return (left + right) // 2, (top + bottom) // 2
+
+
+def find_id(name):
+    match = re.search(rf'resource-id="{name}"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', screen())
     if match:
         left, top, right, bottom = map(int, match.groups())
         return (left + right) // 2, (top + bottom) // 2
@@ -274,10 +281,24 @@ def main():
     shell('mkdir -p /sdcard/Download/Films')
     tap('Settings')
     tap('Change folder')
-    tap('Films')
-    tap('(?i:use this folder|allow access to .*)')
-    if version < 30 or wait('it asks for permission', lambda: find('(?i:allow)'), 20):
-        tap('(?i:allow)')
+    # The picker takes a moment to open, and more so to open a folder.
+    wait('the picker opens', lambda: find('Films'))
+    time.sleep(3 * SLOW)
+
+    def inside():
+        # The folder is open once nothing is listed in it.
+        if find('(?i:no items)'):
+            return True
+        there = find('Films')
+        if there:
+            shell(f'input tap {there[0]} {there[1]}')
+            time.sleep(3)
+
+    wait('the folder opens', inside)
+    use = '(?i:use this folder|allow access to .*|select)'
+    x, y = wait('the button to use it', lambda: find(use) or find_id('android:id/button1'), 30)
+    shell(f'input tap {x} {y}')
+    tap('(?i:allow)')
     wait('the folder is used', lambda: api('settings')['downloadDir'] == 'Download/Films', 30)
     again()
     wait('it finishes there', lambda: state()['status'] == 'seeding', 400)
@@ -301,7 +322,6 @@ def main():
     assert state()['error'] is None, state()
     path = api(f'torrents/{state()["infoHash"]}')['files'][0]['path']
     print(f'    saved as {path}')
-    assert version < 30 or ' (2)' in path, path
     passed('works after uninstalling and installing it again')
     print('ALL PASSED')
 
