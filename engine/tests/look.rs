@@ -104,11 +104,9 @@ fn text_is_readable_everywhere() {
         for part in ["--bar-top", "--bar-low"] {
             check(&format!("the bar, {part}"), get("--ink"), over(get(part), [blurred[0], blurred[1], blurred[2], 1.0]), 4.5);
         }
-        // Behind a floating sheet the page is half dark already.
-        let behind = over([0.0, 0.0, 0.0, 0.5], worst);
         let veil = { let ink = get("--ink"); [ink[0], ink[1], ink[2], 0.07] };
         for glass in colours(value(dark, "--float-glass")) {
-            let ground = over(glass, behind);
+            let ground = over(glass, worst);
             for text in ["--ink", "--float-soft", "--float-danger"] {
                 check(&format!("{text} on a floating sheet"), get(text), ground, 4.5);
             }
@@ -116,7 +114,16 @@ fn text_is_readable_everywhere() {
         }
     }
     assert!(low.is_empty(), "too little contrast:\n{}", low.join("\n"));
-    assert!(CSS.contains(".float .group { background: rgb(var(--ink-rgb) / .07)") && CSS.contains("background: rgb(0 0 0 / .5); animation: fade"), "this test measures these");
+    assert!(CSS.contains(".float .group { background: rgb(var(--ink-rgb) / .07)"), "this test measures it");
+}
+
+#[test]
+fn only_the_bar_blurs() {
+    // Emulated phones with Android 13, 14 and 15 crashed when a large sheet with round corners did.
+    for line in CSS.lines().filter(|l| l.contains("backdrop-filter:") && !l.trim_start().starts_with("@supports")) {
+        assert!(line.trim_start().starts_with(".bar .bar-glass {"), "{line}");
+    }
+    assert!(!CSS.contains(" filter: blur"));
 }
 
 #[test]

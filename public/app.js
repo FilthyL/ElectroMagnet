@@ -1221,7 +1221,6 @@
     $('#files-name').textContent = join(parseName(d.name).title, d.length ? bytes(d.length) : null)
     if (files.length && !choosing.wanted) {
       choosing.wanted = new Set(files.filter(f => f.wanted).map(f => f.index))
-      $('#sheet-files').classList.toggle('is-long', files.length > 30)
       const names = shortPaths(files)
       $('#files-list').replaceChildren(...files.map((f, i) => {
         const box = h('input', { class: 'tick', type: 'checkbox', 'aria-label': f.name })

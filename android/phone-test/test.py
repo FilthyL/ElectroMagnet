@@ -378,6 +378,14 @@ def main():
     for line in ('Resume' if hidden else 'Pause', 'Details', 'Copy magnet link', 'Remove from the list'):
         assert find(line), line
     picture('menu')
+    # Drawing it has brought down emulated phones before.
+    for _ in range(10):
+        shell('input keyevent BACK')
+        time.sleep(1)
+        shell(f'input swipe {x} {y} {x} {y} 900')
+        time.sleep(1)
+    wait('the menu still opens', lambda: find('Remove and delete files'), 30)
+    passed('the menu opens ten times in a row')
     # The details, with their tabs.
     tap('Details')
     wait('the details open', lambda: find('Trackers'), 30)
