@@ -60,12 +60,22 @@ jobs:
           (yes || true) | "$sdkmanager" --licenses > /dev/null
           "$sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" > /dev/null
 
+      # Only downloads, so trying again can't hide a failing test.
+      - name: Fetch the build tools
+        working-directory: android
+        run: |
+          for wait in 20 60 120 0; do
+            ./gradlew --console=plain --quiet :app:dependencies > /dev/null && exit 0
+            sleep "$wait"
+          done
+          exit 1
+
       - name: Test the app
         working-directory: android
         run: ./gradlew --console=plain testReleaseUnitTest lintRelease
 
-      # Optional. Without these secrets every build gets a new temporary key,
-      # and Android asks for the old version to be uninstalled before updating.
+      # Updates only install over an older version signed with the same key,
+      # so nothing is published here without it. Forks may use a temporary key.
       - name: Use the signing key
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -74,6 +84,10 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           if [ -z "$KEYSTORE_BASE64" ]; then
+            if [ "$GITHUB_REPOSITORY" = FilthyL/ElectroMagnet ]; then
+              echo "::error::The signing key is missing from the repository secrets."
+              exit 1
+            fi
             echo "::warning::No signing key is set up, so this build uses a temporary one."
             exit 0
           fi
@@ -90,10 +104,17 @@ jobs:
         working-directory: android
         env:
           VERSION: ${{ inputs.version }}
+          # The public fingerprint of the project's key.
+          CERTIFICATE: 108b5038b540243b7161cdfd7c79945854b4ac63cae0b7787e4cf747c13c6c95
         run: |
+          set -o pipefail
           ./gradlew --console=plain assembleRelease -PversionName="$VERSION" -PversionCode="$((GITHUB_RUN_NUMBER + 10))"
           cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/electromagnet.apk"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$RUNNER_TEMP/electromagnet.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$RUNNER_TEMP/electromagnet.apk" | tee "$RUNNER_TEMP/certificate.txt"
+          if [ "$GITHUB_REPOSITORY" = FilthyL/ElectroMagnet ] && ! grep -q "SHA-256 digest: $CERTIFICATE" "$RUNNER_TEMP/certificate.txt"; then
+            echo "::error::The app is not signed with the project's own key."
+            exit 1
+          fi
 
       - name: Remove the signing key
         if: always()

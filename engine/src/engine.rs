@@ -183,6 +183,8 @@ pub struct Engine {
     gate: tokio::sync::Mutex<()>,
     covers: Semaphore,
     saving: tokio::sync::Mutex<()>,
+    /// Calls for a `tick` at once instead of within a second.
+    now: tokio::sync::Notify,
     clock: Mutex<Option<AbortHandle>>,
 }
 
@@ -356,6 +358,7 @@ impl Engine {
             gate: Default::default(),
             covers: Semaphore::new(3),
             saving: Default::default(),
+            now: Default::default(),
             clock: Default::default(),
         });
         engine.restore();
@@ -364,7 +367,10 @@ impl Engine {
             let mut every = tokio::time::interval(Duration::from_secs(1));
             every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
-                every.tick().await;
+                tokio::select! {
+                    _ = every.tick() => {}
+                    () = clock.now.notified() => {}
+                }
                 clock.tick().await;
             }
         });
@@ -1165,6 +1171,7 @@ impl Engine {
             state.rules.change(input, clean);
             if let Some(paused) = input.get("allPaused").and_then(Value::as_bool) {
                 state.all_paused = paused;
+                self.now.notify_one();
             }
             state.changed = true;
             self.limit(&mut state);
@@ -1276,6 +1283,7 @@ impl Engine {
         if state.held != held {
             state.held = held;
             self.arrange(&mut state);
+            self.now.notify_one(); // without Wi-Fi or the VPN, every moment counts
         }
     }
 
