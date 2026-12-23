@@ -72,6 +72,18 @@
     return el
   }
 
+  /** Changes a text only if it is another one, so screen readers aren't disturbed every second. */
+  function say (el, text) {
+    if (el.textContent !== text) el.textContent = text
+  }
+  /** Fills a list of facts, `[name, value, a quiet addition]` each, if anything changed. */
+  function sayFacts (list, facts) {
+    const now = JSON.stringify(facts)
+    if (list._shown === now) return
+    list._shown = now
+    list.replaceChildren(...facts.map(([k, v, small]) => h('div', {}, h('dt', { text: k }), h('dd', { text: v }, small ? h('small', { text: small }) : null))))
+  }
+
   // ---------- formatting ----------
   const UNITS = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']
   function bytes (n) {
@@ -412,9 +424,9 @@
     const { title } = parseName(t.name)
     const [sub, note] = rowText(t)
     refs.el.className = `row s-${t.status}`
-    refs.title.textContent = title
-    refs.sub.textContent = sub
-    refs.note.textContent = note
+    say(refs.title, title)
+    say(refs.sub, sub)
+    say(refs.note, note)
     refs.sub.hidden = !sub
     refs.note.hidden = !note
     refs.strip.style.display = t.status === 'downloading' || (['paused', 'waiting'].includes(t.status) && !isReady(t)) ? '' : 'none'
@@ -612,11 +624,11 @@
     $('#hero-label').hidden = !loading.length
     $('#brand').hidden = torrents.length > 0
     $('#start').hidden = torrents.length > 0
-    $('#hero-label').textContent = label
+    say($('#hero-label'), label)
     $('#hero-arrow').toggleAttribute('hidden', !loading.length)
-    $('#hero-number').textContent = number
-    $('#hero-unit').textContent = unit || ''
-    $('#hero-sub').textContent = sub
+    say($('#hero-number'), number)
+    say($('#hero-unit'), unit || '')
+    say($('#hero-sub'), sub)
     if (loading.length) drawGraph(stats.history || [])
   }
 
@@ -1020,32 +1032,31 @@
 
   let renderedFilesFor = null
   function renderDetail (d) {
-    const { title, facts: known } = parseName(d.name)
+    const { title, facts: about } = parseName(d.name)
     const files = d.files || []
     const done = isReady(d)
     updateCover(detailCover, d, true) // the crystal itself, if there is no picture
-    $('#detail-name').textContent = title
-    $('#detail-meta').textContent = facts(...known, d.length ? bytes(d.length) : null, d.fileCount > 1 ? count(d.fileCount, 'file') : null)
+    say($('#detail-name'), title)
+    say($('#detail-meta'), facts(...about, d.length ? bytes(d.length) : null, d.fileCount > 1 ? count(d.fileCount, 'file') : null))
 
     const errBox = $('#detail-error')
     errBox.hidden = !d.error
-    errBox.textContent = d.error || ''
+    say(errBox, d.error || '')
 
     $('#detail-progress').hidden = done || d.status === 'metadata'
-    $('#detail-percent').textContent = pct(d.progress)
-    $('#detail-amount').textContent = amount(d.downloaded, d.length).replace(/ (?!of)/g, '\u00a0')
-    $('#detail-left').textContent = d.status === 'paused' ? 'Paused' : eta(d.eta)
+    say($('#detail-percent'), pct(d.progress))
+    say($('#detail-amount'), amount(d.downloaded, d.length).replace(/ (?!of)/g, '\u00a0'))
+    say($('#detail-left'), d.status === 'paused' ? 'Paused' : eta(d.eta))
     updatePieces(d)
-    $('#detail-piece-note').textContent = d.pieceCount
+    say($('#detail-piece-note'), d.pieceCount
       ? `${Math.floor(d.progress * d.pieceCount).toLocaleString()} of ${d.pieceCount.toLocaleString()} pieces, ${bytes(d.pieceLength)} each`
-      : ''
+      : '')
 
-    const figures = [
-      ['Seeds connected', d.seeds, d.seedsKnown], ['Peers connected', d.peers - d.seeds, d.leechersKnown],
+    const known = (n, all) => all > n ? ` of ${all.toLocaleString()}` : ''
+    sayFacts($('#detail-swarm'), [
+      ['Seeds connected', String(d.seeds), known(d.seeds, d.seedsKnown)], ['Peers connected', String(d.peers - d.seeds), known(d.peers - d.seeds, d.leechersKnown)],
       ['Down', speed(d.downloadSpeed)], ['Up', speed(d.uploadSpeed)]
-    ]
-    $('#detail-swarm').replaceChildren(...figures.map(([k, v, known]) =>
-      h('div', {}, h('dt', { text: k }), h('dd', { text: String(v) }, known > v ? h('small', { text: ` of ${known.toLocaleString()}` }) : null))))
+    ])
 
     // One main button: open it if it can be opened, otherwise control it.
     const main = mainFile(d)
@@ -1059,15 +1070,14 @@
     else setButton(toggle, d.status === 'error' ? 'retry' : 'play', d.status === 'error' ? 'Try again' : 'Resume')
     toggle.hidden = isBlocked(d) || d.status === 'moving'
     $('#files-choose').hidden = files.length < 2 || d.status === 'metadata' || d.status === 'moving'
-    $('#files-count').textContent = files.length ? `${count(files.length, 'file')}, ${bytes(d.length)}` : 'The files are not known yet'
+    say($('#files-count'), files.length ? `${count(files.length, 'file')}, ${bytes(d.length)}` : 'The files are not known yet')
 
-    const info = [
+    sayFacts($('#detail-info'), [
       ['Added', new Date(d.addedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'long' })],
       ['Uploaded', join(bytes(d.uploaded), ratio(d))],
       ['Info hash', d.infoHash],
       ['Original name', d.torrentName || d.name]
-    ]
-    $('#detail-info').replaceChildren(...info.map(([k, v]) => h('div', {}, h('dt', { text: k }), h('dd', { text: v }))))
+    ])
 
     const list = $('#detail-files')
     if (files.length === 0) {
@@ -1091,7 +1101,7 @@
       const complete = f.progress >= 1
       row.classList.toggle('is-waiting', !complete)
       row.classList.toggle('is-unwanted', f.wanted === false)
-      row._meta.textContent = f.wanted === false ? `${bytes(f.length)} · not downloaded` : f.progress == null || complete ? bytes(f.length) : amount(f.progress * f.length, f.length)
+      say(row._meta, f.wanted === false ? `${bytes(f.length)} · not downloaded` : f.progress == null || complete ? bytes(f.length) : amount(f.progress * f.length, f.length))
     })
   }
 

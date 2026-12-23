@@ -97,7 +97,7 @@ async fn everything_waits_while_the_phone_says_so() {
     // The network goes away in the middle. Nothing more may arrive.
     phone.app.engine.hold("vpn");
     phone.until(hash, is("waiting")).await;
-    tokio::time::sleep(Duration::from_millis(1500)).await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
     let before = phone.get("/api/settings").await.json()["totalDown"].clone();
     tokio::time::sleep(Duration::from_millis(1500)).await;
     assert_eq!(phone.get("/api/settings").await.json()["totalDown"], before);
