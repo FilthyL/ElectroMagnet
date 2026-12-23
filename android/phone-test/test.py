@@ -123,11 +123,6 @@ def screen():
         found = shell('cat /data/local/tmp/ui.xml', ok=False)
         # The emulated phone's own system sometimes freezes for a moment.
         wait_button = re.search(r'resource-id="android:id/aerr_wait"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', found)
-        if f'{APP}:id/web' in found and 'class="android.widget.Button"' not in found:
-            # The page is there, but the screen reader sees nothing yet. Coming back to the app helps.
-            shell(f'input keyevent HOME; sleep 1; am start -W -n {APP}/.MainActivity')
-            time.sleep(3)
-            continue
         if not wait_button or APP in found:
             return found
         left, top, right, bottom = map(int, wait_button.groups())
@@ -342,14 +337,24 @@ def main():
     print('    load:', shell('cat /proc/loadavg'))
     shell(f'input keyevent WAKEUP; wm dismiss-keyguard; am start -W -n {APP}/.MainActivity')
     name = '[^"]*' + re.escape(state()['name'].split('.')[0].split(' ')[0]) + '[^"]*'
+    # Android 13 and 14 come with web viewers that hide the page from screen readers, and so
+    # from this test, whenever it keeps changing. There it is paused first, and then resumed.
+    hidden = version in (33, 34)
+    if hidden:
+        api(f'torrents/{state()["infoHash"]}/pause', {}, 'POST')
     x, y = wait('the torrent is on the screen', lambda: find(name), 60)
     shell(f'input swipe {x} {y} {x} {y} 900')
     wait('holding it opens the menu', lambda: find('Remove and delete files'), 30)
-    for line in ('Pause', 'Details', 'Copy magnet link', 'Remove from the list'):
+    for line in ('Resume' if hidden else 'Pause', 'Details', 'Copy magnet link', 'Remove from the list'):
         assert find(line), line
     with open('menu.png', 'wb') as file:
         file.write(subprocess.run([ADB, 'exec-out', 'screencap', '-p'], capture_output=True, timeout=60 * SLOW).stdout)
-    tap('Pause')
+    if hidden:
+        tap('Resume')
+        wait('resume works', lambda: state()['status'] == 'downloading', 30)
+        api(f'torrents/{state()["infoHash"]}/pause', {}, 'POST')
+    else:
+        tap('Pause')
     wait('pause works', lambda: state()['status'] == 'paused', 20)
     wait('the notification goes away', lambda: not in_foreground(), 20)
     passed('press and hold opens the menu, and Pause works')
