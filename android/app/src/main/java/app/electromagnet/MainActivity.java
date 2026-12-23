@@ -455,6 +455,7 @@ public class MainActivity extends Activity {
         View bottom = findViewById(R.id.bottom_strip);
         if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
         else root.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        getWindow().setNavigationBarContrastEnforced(false); // or Android darkens the strip behind its buttons
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             int left, up, right, down;
             if (Build.VERSION.SDK_INT >= 30) {

@@ -104,7 +104,9 @@ def healthy(what, downloading=False):
     """No crash, and no quiet restart either. While nothing is downloading, Android may take the memory back."""
     global running
     now = process()
-    bad = [end for end in ends() if end[3] in BAD_ENDS or end[3] == '2' and end[5] != '9']
+    # The web viewer's own process ends itself, without an error, when the app is ended.
+    normal = lambda end: end[2] != APP and end[3] == '1' and end[5] == '0'
+    bad = [end for end in ends() if end[3] in BAD_ENDS and not normal(end) or end[3] == '2' and end[5] != '9']
     if bad or crashes():
         print(bad, crashes())
         fail(f'{what}: the app or its web viewer crashed')
