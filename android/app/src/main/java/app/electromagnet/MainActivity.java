@@ -238,6 +238,7 @@ public class MainActivity extends Activity {
 
             @Override
             public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                Log.w("page", "the web viewer is gone, crashed: " + detail.didCrash());
                 recreate();
                 return true;
             }

@@ -59,12 +59,59 @@ def wait(what, look, seconds=60):
         if found:
             return found
         time.sleep(1)
+    fail(what)
+
+
+# How a process of the app may not end: an exit code of its own, a crash (also in the engine), standing still, or not starting.
+BAD_ENDS = {'1': 'ended itself', '4': 'crashed', '5': 'crashed in the engine', '6': 'stood still', '7': 'did not start'}
+
+
+def ends():
+    """How the app's processes ended so far, by Android's own records. Android 10 doesn't keep any."""
+    records = shell(f'dumpsys activity exit-info {APP}', ok=False)
+    return re.findall(r'timestamp=(\S+ \S+) pid=(\d+).*?process=(\S+) reason=(\d+) \(([^)]*)\).*?status=(\d+)', records, re.S)
+
+
+def crashes():
+    """What the log says about crashes of the app, or of the web viewer that shows its page."""
+    ours = rf'Process: {APP}|>>> ({APP}|\S*webview\S*) <<<|am_(crash|anr).*{APP}|the web viewer is gone, crashed: true'
+    logs = shell('logcat -d -b crash; logcat -d -b events | grep -E "am_crash|am_anr"; logcat -d -s page:W', ok=False)
+    return [line for line in logs.splitlines() if re.search(ours, line)]
+
+
+def fail(what):
     print(shell('logcat -d -t 2000 | grep -iE "electromagnet|chromium|FATAL|AndroidRuntime" | tail -40', ok=False))
+    print('--- crashes in the log\n', shell('logcat -d -b crash | tail -60', ok=False))
+    print('--- how the app ended before\n', shell(f'dumpsys activity exit-info {APP}', ok=False)[:6000])
     print(shell('uptime; top -b -n 1 -m 8 | tail -9; dumpsys activity activities | grep -iE "resumedactivity"', ok=False))
     picture = subprocess.run([ADB, 'exec-out', 'screencap', '-p'], capture_output=True, timeout=60 * SLOW).stdout
     print('PICTURE', base64.b64encode(picture).decode())
     print('On the screen:', re.findall(r'(?:text|content-desc|resource-id)="([^"]+)"', screen()))
     raise SystemExit(f'FAILED: {what}')
+
+
+running = None  # the app's process, until the test itself ends it
+
+
+def will_end():
+    """Said before the test ends the app itself."""
+    global running
+    healthy('before it is ended')
+    running = None
+
+
+def healthy(what, downloading=False):
+    """No crash, and no quiet restart either. While nothing is downloading, Android may take the memory back."""
+    global running
+    now = process()
+    bad = [end for end in ends() if end[3] in BAD_ENDS or end[3] == '2' and end[5] != '9']
+    if bad or crashes():
+        print(bad, crashes())
+        fail(f'{what}: the app or its web viewer crashed')
+    needed_memory = any(end[1] == running and end[3] == '3' for end in ends()) and not downloading
+    if running and now != running and not needed_memory:
+        fail(f'{what}: the app ended and started again by itself ({running}, now {now})')
+    running = now or None
 
 
 def passed(what):
@@ -116,7 +163,8 @@ def keeps_going(what, seconds=15):
     moved = after['downloaded'] - before['downloaded']
     if moved < LIMIT * seconds * SLOW / 6:
         print(before, after)
-        raise SystemExit(f'FAILED: {what}: only {moved} bytes in {seconds * SLOW:.0f} s')
+        fail(f'{what}: only {moved} bytes in {seconds * SLOW:.0f} s')
+    healthy(what, downloading=True)
     passed(f'{what} ({moved // 1000} KB more in {seconds * SLOW:.0f} s)')
 
 
@@ -244,6 +292,8 @@ def check_files(torrent, folder):
 
 
 def install_and_start(app=None):
+    if process():
+        will_end()
     adb('install', '-r', app or sys.argv[1], time_limit=300)
     if int(shell('getprop ro.build.version.sdk')) >= 33:
         shell(f'pm grant {APP} android.permission.POST_NOTIFICATIONS')
@@ -276,6 +326,7 @@ def seen():
 
 def update(older):
     """Installs this version over an older one that is in use."""
+    will_end()
     adb('uninstall', APP)
     install_and_start(older)
     api('settings', {'downloadLimit': LIMIT, 'uploadLimit': 60_000, 'atOnce': 2, 'seedRatio': 2, 'seedMinutes': 1440, 'batterySaver': True,
@@ -392,6 +443,7 @@ def main():
     shell(f'am start -W -n {APP}/.MainActivity; input keyevent HOME')
     task = re.search(rf'taskId=(\d+).*?{APP}|#(\d+)[^\n]*{APP}', shell('am stack list'))
     old = process()
+    will_end()
     shell(f'am stack remove {task[1] or task[2]}')
     time.sleep(3)
     assert f'{APP}/.MainActivity' not in shell('am stack list'), 'the app should be closed'
@@ -399,6 +451,7 @@ def main():
 
     shell('cmd alarm set-timezone Asia/Tokyo', ok=False)
     old = process()
+    will_end()
     shell(f'kill -9 {old}')
     wait('Android restarts it', lambda: process() not in ('', old), 60)
     wait('the engine is back', engine, 60)
@@ -416,6 +469,7 @@ def main():
     api('settings', {'night': False})
     passed("other limits at night, by the phone's clock")
 
+    will_end()
     adb('reboot')
     time.sleep(10)
     adb('wait-for-device', time_limit=300)
@@ -520,6 +574,7 @@ def main():
     grey_switch()
     wait('and grey with the switch', lambda: ground() == ['#252628'] * 3, 60)
     picture('grey')
+    will_end()
     shell(f'am force-stop {APP}; am start -W -n {APP}/.MainActivity')
     wait('the engine is back', engine, 90)
     wait('it stays grey', lambda: ground() == ['#252628'] * 3, 60)
@@ -587,6 +642,7 @@ def main():
     install_and_start()
     again()
     wait('some of it is there', lambda: state()['progress'] > .05, 120)
+    will_end()
     adb('uninstall', APP)
     install_and_start()
     again()
@@ -599,6 +655,9 @@ def main():
     older = os.path.join(os.path.dirname(sys.argv[1]), 'before.apk')
     if os.path.exists(older):
         update(older)
+    healthy('at the end')
+    print('    how the app ended, by Android\'s records:', [(end[3], end[4], end[5]) for end in ends()] or 'none kept')
+    passed('no crash, and no restart that the test did not ask for')
     print('ALL PASSED')
 
 
