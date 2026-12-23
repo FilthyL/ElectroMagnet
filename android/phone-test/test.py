@@ -414,7 +414,7 @@ def main():
     # A folder of your own, chosen with the phone's picker.
     shell('mkdir -p /sdcard/Download/Films')
     tap('Settings')
-    scroll_to('Change folder')
+    scroll_to('Save to[^"]*')
     picture('settings')
     tap('Save to[^"]*')
     # The picker takes a moment to open, and more so to open a folder.

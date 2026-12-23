@@ -76,6 +76,9 @@
   function say (el, text) {
     if (el.textContent !== text) el.textContent = text
   }
+  function mark (el, name, value) {
+    if (el.getAttribute(name) !== value) el.setAttribute(name, value)
+  }
   /** Fills a list of facts, `[name, value, a quiet addition]` each, if anything changed. */
   function sayFacts (list, facts) {
     const now = JSON.stringify(facts)
@@ -423,7 +426,6 @@
     refs.t = t
     const { title } = parseName(t.name)
     const [sub, note] = rowText(t)
-    refs.el.className = `row s-${t.status}`
     say(refs.title, title)
     say(refs.sub, sub)
     say(refs.note, note)
@@ -437,11 +439,12 @@
       refs.glyphName = glyph
       refs.toggle.firstChild.replaceChildren(icon(glyph))
     }
-    refs.toggle.setAttribute('aria-label', `${isRunning(t) ? 'Pause' : 'Resume'} ${title}`)
+    mark(refs.toggle, 'aria-label', `${isRunning(t) ? 'Pause' : 'Resume'} ${title}`)
     refs.toggle.hidden = isBlocked(t) || t.status === 'choosing' || t.status === 'moving' || Boolean(picked)
-    refs.el.classList.toggle('is-picking', Boolean(picked))
-    refs.el.classList.toggle('is-picked', Boolean(picked && picked.has(t.infoHash)))
-    refs.main.setAttribute('aria-pressed', String(Boolean(picked && picked.has(t.infoHash))))
+    const chosen = Boolean(picked && picked.has(t.infoHash))
+    const held = refs.el.classList.contains('is-held') // under a finger right now
+    mark(refs.el, 'class', `row s-${t.status}${picked ? ' is-picking' : ''}${chosen ? ' is-picked' : ''}${held ? ' is-held' : ''}`)
+    mark(refs.main, 'aria-pressed', String(chosen))
   }
 
   // Keeps existing elements in place so taps, images and animations survive a refresh.
