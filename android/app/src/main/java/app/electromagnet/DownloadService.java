@@ -22,6 +22,7 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.provider.Settings;
+import android.service.notification.StatusBarNotification;
 import android.text.format.Formatter;
 import android.util.Log;
 
@@ -199,9 +200,15 @@ public class DownloadService extends Service {
 
     private boolean isNew(String title, String text, String action) {
         String now = title + "\n" + text + "\n" + action;
-        if (now.equals(shown)) return false;
+        // Android can take it away a moment after it was shown, when the service leaves the foreground.
+        if (now.equals(shown) && isShowing()) return false;
         shown = now;
         return true;
+    }
+
+    private boolean isShowing() {
+        for (StatusBarNotification one : notifications.getActiveNotifications()) if (one.getId() == ACTIVE) return true;
+        return false;
     }
 
     private void show(String title, String text, String action) {
