@@ -3,7 +3,7 @@
 <p align="center">A torrent client for Android that downloads on the phone itself. On an iPhone, it's the remote for your computer.</p>
 <p align="center"><b><a href="https://github.com/FilthyL/ElectroMagnet/releases">Download for Android</a></b></p>
 
-It follows your phone's light and dark mode. Messy names like `Some.Film.1968.1080p-GRP` are shown as clean titles, and the pieces of each torrent fill an arrow as they arrive.
+It follows your phone's light and dark mode; dark is pure black, or grey if you prefer. Messy names like `Some.Film.1968.1080p-GRP` are shown as clean titles, and the pieces of each torrent put a crystal together as they arrive.
 
 ![Screens, shown with sample torrents](docs/screens.webp)
 
