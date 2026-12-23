@@ -1,7 +1,7 @@
 /* ElectroMagnet
    Black, warm white and greys. One cool colour, --live, marks what is moving or switched on, and nothing else.
    Only the bar at the bottom is real glass. Round buttons and short sheets have its rim and light.
-   Everything you read stays solid. The pieces of a torrent fill an arrow of three cut stones. */
+   Everything you read stays solid. The pieces of a torrent put the crystal together. */
 
 :root {
   color-scheme: light dark;
@@ -10,7 +10,6 @@
   --ink: #1c1b19;
   --ink-rgb: 28 27 25;
   --live: #16688f;
-  --live-rgb: 22 104 143;
   --soft: #66645d;
   --fill: #eae9e5;
   --track: #d6d4ce;
@@ -47,7 +46,6 @@
     --ink: #f2f0ea;
     --ink-rgb: 242 240 234;
     --live: #86c9ee;
-    --live-rgb: 134 201 238;
     --soft: #a5a39b;
     --fill: #2a2a27;
     --track: #393834;
@@ -102,8 +100,8 @@ a { color: inherit; text-decoration: none; }
 .spaced { margin-top: 16px; }
 
 /* ---------- glass ---------- */
-/* Only the bar at the bottom blurs what is behind it. A larger blur with round corners made
-   emulated phones with Android 13 to 15 crash, and it is heavy work for cheap ones.
+/* Only the bar at the bottom blurs what is behind it. Emulated phones with Android 13 to 15 crashed
+   when a blur was cut to shape by anything but its own round corners, and blur is heavy work for cheap ones.
    Sheets are solid instead, with the same rim. */
 .glass { background: var(--float-glass); box-shadow: var(--shadow); --soft: var(--float-soft); --danger: var(--float-danger); }
 @supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
@@ -112,11 +110,6 @@ a { color: inherit; text-decoration: none; }
     content: ""; position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 1; border-radius: inherit; padding: 1px; pointer-events: none;
     background: var(--rim);
     -webkit-mask: linear-gradient(#000, #000) content-box, linear-gradient(#000, #000); -webkit-mask-composite: xor; mask-composite: exclude;
-  }
-  @supports (clip-path: path("M0 0z")) {
-    .bar .bar-solid { display: none; }
-    /* Larger than the bar and cut to shape: near the edge of a blur, some viewers let sharp text through. */
-    .bar .bar-glass { display: block; background: linear-gradient(180deg, var(--bar-top) 40px, var(--bar-low) 108px); -webkit-backdrop-filter: var(--bar-behind); backdrop-filter: var(--bar-behind); }
   }
 }
 .round {
@@ -197,22 +190,25 @@ a { color: inherit; text-decoration: none; }
 .row-main { transition: transform .35s var(--spring); transform-origin: 30% 50%; }
 .row.is-held .row-main { transform: scale(.97); }
 
-/* progress in blocks, and the piece map: the same blocks, filling an arrow */
+/* progress in blocks. In the details they are cut from the crystal: each lies under a cover until it has arrived. */
 .strip { display: block; width: 100%; height: 8px; margin: 7px 0 5px; }
 .strip-have { fill: var(--live); }
 .strip-rest { fill: var(--track); }
 .s-paused .strip-have, .s-waiting .strip-have { fill: var(--soft); }
-.pieces { display: block; width: 100%; }
-.pieces rect { fill: var(--track); transition: fill .7s ease-out; }
-.pieces .p1 { fill: rgb(var(--live-rgb) / .22); }
-.pieces .p2 { fill: rgb(var(--live-rgb) / .27); }
-.pieces .p3 { fill: rgb(var(--live-rgb) / .32); }
-.pieces .p4 { fill: rgb(var(--live-rgb) / .38); }
-.pieces .p5 { fill: rgb(var(--live-rgb) / .46); }
-.pieces .p6 { fill: rgb(var(--live-rgb) / .55); }
-.pieces .p7 { fill: rgb(var(--live-rgb) / .65); }
-.pieces .p8 { fill: rgb(var(--live-rgb) / .77); }
-.pieces .p9 { fill: var(--live); }
+.pieces { display: block; width: 60%; max-width: 240px; margin: 0 auto; }
+.pieces-ground { fill: var(--track); }
+.pieces rect { fill: var(--track); opacity: .9; transition: opacity .7s ease-out; }
+.pieces .p1 { opacity: .83; }
+.pieces .p2 { opacity: .78; }
+.pieces .p3 { opacity: .72; }
+.pieces .p4 { opacity: .64; }
+.pieces .p5 { opacity: .54; }
+.pieces .p6 { opacity: .42; }
+.pieces .p7 { opacity: .29; }
+.pieces .p8 { opacity: .14; }
+.pieces .p9 { opacity: .0; }
+.pieces-lines { fill: none; stroke: var(--sheet); stroke-width: 1.4; transition: opacity .7s ease-out; }
+.pieces.is-whole .pieces-lines { opacity: 0; }
 
 /* artwork: the torrent's own picture, or glass on ink for its kind */
 .cover { position: relative; aspect-ratio: 1; width: 100%; flex: none; border-radius: 12px; overflow: hidden; background: #1f1f1d; }
@@ -224,7 +220,8 @@ a { color: inherit; text-decoration: none; }
 
 /* the bar at the bottom: search, the block that adds, and settings */
 .dock { position: fixed; right: 0; bottom: 0; left: 0; z-index: 5; padding: 0 16px 18px; pointer-events: none; }
-.dock::before { content: ""; position: absolute; z-index: -1; right: 0; bottom: 0; left: 0; height: 64px; background: linear-gradient(to top, var(--bg), rgb(0 0 0 / 0)); opacity: .85; }
+/* The list fades out here: near the edge of a blur, some viewers let sharp text through. */
+.dock::before { content: ""; position: absolute; z-index: -1; right: 0; bottom: 0; left: 0; height: 92px; background: linear-gradient(to top, var(--bg) 46%, rgb(0 0 0 / 0)); opacity: .96; }
 .add {
   position: relative; z-index: 0;
   pointer-events: auto;
@@ -234,15 +231,15 @@ a { color: inherit; text-decoration: none; }
   border-radius: 24px;
   font-weight: 500; text-align: left;
 }
-.bar { position: relative; z-index: 0; pointer-events: auto; width: 100%; max-width: 420px; height: 68px; margin: 0 auto; display: flex; justify-content: space-between; border-radius: 14px 14px 24px 24px; box-shadow: 0 12px 30px var(--shade); }
-.bar svg:not(.ic) { position: absolute; top: 0; left: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
-.bar-back { z-index: -2; }
-.bar-front { z-index: -1; }
-.bar-glass { display: none; position: absolute; z-index: -1; top: -40px; right: -40px; bottom: -40px; left: -40px; pointer-events: none; }
-.bar-solid { fill: var(--bar); }
+.bar { position: relative; z-index: 0; pointer-events: auto; width: 100%; max-width: 420px; height: 68px; margin: 0 auto; display: flex; justify-content: space-between; border-radius: 22px; box-shadow: 0 12px 30px var(--shade); }
+.bar-glass, .bar-lines { position: absolute; z-index: -1; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
+.bar-glass { border-radius: 22px; background: var(--bar); }
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  .bar-glass { background: linear-gradient(180deg, var(--bar-top), var(--bar-low)); -webkit-backdrop-filter: var(--bar-behind); backdrop-filter: var(--bar-behind); }
+}
+/* the space the block lands in, painted over the glass */
+.bar-gap { fill: var(--gap); }
 .bar-edge { fill: none; stroke: var(--line); stroke-width: 1.4; }
-/* keeps the words of the list from peeking out beside the block */
-.bar-gap { position: absolute; z-index: -2; top: -8px; left: 50%; width: 66px; height: 48px; margin-left: -33px; background: linear-gradient(to top, var(--gap) 45%, rgb(0 0 0 / 0)); opacity: .85; }
 .bar-rim { fill: none; stroke: url(#bar-light); stroke-width: 2.2; }
 .bar stop { stop-color: #fff; stop-opacity: var(--light); }
 .bar .light-2 { stop-opacity: calc(var(--light) * .2); }
@@ -403,7 +400,7 @@ input::placeholder { color: var(--soft); opacity: 1; }
 .progress { position: relative; margin-top: 20px; font-variant-numeric: tabular-nums; }
 .progress > p { margin-top: 10px; }
 .progress-percent { position: absolute; top: 2px; left: 0; font-size: 40px; font-size: clamp(31px, 10vw, 46px); font-weight: 700; letter-spacing: -.045em; line-height: 1; }
-/* beside the shaft of the arrow, which is ten of the twenty-eight blocks from the edge */
+/* beside the shaft of the arrow */
 .progress-side { position: absolute; top: 4px; right: 0; width: 34%; text-align: right; font-size: 13px; line-height: 1.3; font-weight: 500; letter-spacing: 0; }
 .progress-side span { display: block; }
 .progress-side .soft { font-size: inherit; font-weight: 400; }
@@ -491,8 +488,8 @@ input::placeholder { color: var(--soft); opacity: 1; }
 
 @media (prefers-reduced-transparency: reduce) {
   .glass { background: var(--float); }
-  .glass::before, .bar .bar-glass { display: none; }
-  .bar .bar-solid { display: block; }
+  .glass::before { display: none; }
+  .bar-glass { background: var(--bar); -webkit-backdrop-filter: none; backdrop-filter: none; }
   .round { background: var(--fill); }
 }
 

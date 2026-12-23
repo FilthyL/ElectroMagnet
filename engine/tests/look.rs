@@ -121,9 +121,9 @@ fn text_is_readable_everywhere() {
 fn only_the_bar_blurs() {
     // Emulated phones with Android 13, 14 and 15 crashed when a large sheet with round corners did.
     for line in CSS.lines().filter(|l| l.contains("backdrop-filter:") && !l.trim_start().starts_with("@supports")) {
-        assert!(line.trim_start().starts_with(".bar .bar-glass {"), "{line}");
+        assert!(line.trim_start().starts_with(".bar-glass {"), "{line}");
     }
-    assert!(!CSS.contains(" filter: blur"));
+    assert!(!CSS.contains(" filter: blur") && !CSS.contains("clip-path: path"));
 }
 
 #[test]

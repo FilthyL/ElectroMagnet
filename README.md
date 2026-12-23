@@ -1,4 +1,4 @@
-<p align="center"><img src="public/icons/crystal.webp" height="150" alt="ElectroMagnet logo"></p>
+<p align="center"><img src="public/icons/icon-512.webp" width="128" alt="ElectroMagnet logo"></p>
 <h1 align="center">ElectroMagnet</h1>
 <p align="center">A torrent client for Android that downloads on the phone itself. On an iPhone, it's the remote for your computer.</p>
 <p align="center"><b><a href="https://github.com/FilthyL/ElectroMagnet/releases">Download for Android</a></b></p>

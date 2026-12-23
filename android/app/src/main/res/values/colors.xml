@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="icon">#0D0E10</color>
     <color name="ink">#1C1B19</color>
     <color name="canvas">#F7F7F5</color>
 </resources>

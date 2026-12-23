@@ -62,15 +62,15 @@
 
     <div class="dock">
       <nav id="bar" class="bar" aria-label="ElectroMagnet">
-        <span class="bar-gap"></span>
-        <svg class="bar-back" aria-hidden="true"><path class="bar-solid"/><path class="bar-edge"/></svg>
-        <span id="bar-glass" class="bar-glass"></span>
-        <svg class="bar-front" aria-hidden="true">
+        <span class="bar-glass"></span>
+        <svg class="bar-lines" aria-hidden="true">
           <defs>
             <linearGradient id="bar-light" x2="1" y2="1"><stop class="light-1"/><stop class="light-2" offset=".3"/><stop class="light-2" offset=".7"/><stop class="light-3" offset="1"/></linearGradient>
-            <clipPath id="bar-inside"><path/></clipPath>
+            <clipPath id="bar-inside"><path class="bar-shape"/></clipPath>
           </defs>
-          <path class="bar-rim" clip-path="url(#bar-inside)"/>
+          <path class="bar-gap"/>
+          <path class="bar-shape bar-edge"/>
+          <path class="bar-shape bar-rim" clip-path="url(#bar-inside)"/>
         </svg>
         <button id="open-search" type="button"><span data-icon="search"></span>Search</button>
         <button id="open-add" class="bar-plus" type="button" aria-label="Add a torrent" data-icon="plus"></button>
@@ -160,7 +160,7 @@
     <div id="detail-progress" class="progress">
       <span id="detail-percent" class="progress-percent"></span>
       <span class="progress-side"><span id="detail-amount"></span><span id="detail-left" class="soft"></span></span>
-      <svg id="detail-pieces" class="pieces" viewBox="0 0 280 170" aria-hidden="true"></svg>
+      <svg id="detail-pieces" class="pieces" viewBox="0 0 280 345" aria-hidden="true"></svg>
       <p id="detail-piece-note" class="soft fine"></p>
     </div>
     <dl id="detail-swarm" class="swarm"></dl>

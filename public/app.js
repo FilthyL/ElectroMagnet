@@ -581,18 +581,16 @@
   })
 
   // ---------- the bar at the bottom ----------
-  /** The outline of the bar at this width, starting at (x, x): two sides, and space for the block that lands between them. */
-  function barShape (width, x = 0) {
-    const [height, gap, deep] = [68, 70, 40] // of the bar, and of the space for the block
-    const side = (width - gap) / 2
-    return `M${x + 14} ${x}h${side - 20}q6 0 6 6v${deep - 18}q0 12 12 12h${gap - 24}q12 0 12 -12v${18 - deep}q0 -6 6 -6h${side - 20}q14 0 14 14v${height - 38}q0 24 -24 24h${48 - width}q-24 0 -24 -24v${38 - height}q0 -14 14 -14z`
-  }
+  /** The bar at this width has two sides, and between them the space where the block lands. */
   function drawBar () {
     const width = $('#bar').clientWidth
     if (!width) return
-    for (const path of $('#bar').querySelectorAll('clipPath path, .bar-solid, .bar-edge, .bar-rim')) path.setAttribute('d', barShape(width))
-    // The glass is larger than the bar and cut to shape: near the edge of a blur, some viewers let sharp text through.
-    $('#bar-glass').style.clipPath = `path('${barShape(width, 40)}')`
+    const [gap, deep] = [70, 40]
+    const side = (width - gap) / 2
+    const space = `q6 0 6 6v${deep - 18}q0 12 12 12h${gap - 24}q12 0 12 -12v${18 - deep}q0 -6 6 -6`
+    $('.bar-gap').setAttribute('d', `M${side - 6} 0${space}z`)
+    const outline = `M22 0h${side - 28}${space}h${side - 28}a22 22 0 0 1 22 22v24a22 22 0 0 1 -22 22h${44 - width}a22 22 0 0 1 -22 -22v-24a22 22 0 0 1 22 -22z`
+    for (const path of document.querySelectorAll('.bar-shape')) path.setAttribute('d', outline)
   }
   new ResizeObserver(drawBar).observe($('#bar'))
 
@@ -1115,12 +1113,15 @@
     return files.map(f => f.path.slice(cutAt) || f.name)
   }
 
-  // Each block is a slice of the torrent; the more of it has arrived, the
-  // stronger the colour. Without live data it falls back to plain progress.
-  // The blocks fill an arrow of three stones, from its tip up. One stone falls
-  // between the two halves of the head. Corners count in blocks: 28 wide, 17 high.
-  const HALF = [[0, 5.4], [9.4, 5.4], [9.4, 7.2], [13.7, 10.9], [13.7, 17]]
-  const STONES = [[[10, 0], [18, 0], [18, 7], [14, 10.4], [10, 7]], HALF, HALF.map(([x, y]) => [28 - x, y])]
+  // Each block is a slice of the torrent, cut out of the crystal of the app's
+  // icon. It lies under a cover, which clears as the slice arrives. Without live
+  // data it falls back to plain progress. The crystal fills from its tip up.
+  const STONES = [
+    [[92.1, 2.3], [111, 204.6], [166.6, 194], [172.9, 189.8], [174, 184.5], [178, 17.4], [101.4, 0]],
+    [[1, 165], [122.1, 331.8], [131.8, 340.9], [127.9, 232.2]],
+    [[154, 229.5], [154.4, 344], [278.1, 166.2], [159.2, 224.1]]
+  ]
+  const [WIDE, HIGH, BLOCK] = [28, 35, 10]
   function isInside (corners, x, y) {
     let inside = false
     corners.forEach(([x1, y1], i) => {
@@ -1129,40 +1130,51 @@
     })
     return inside
   }
-  /** Every block that shows in one of the stones, the lowest first. */
+  /** The crystal, and a cover for every block that shows in one of its stones, the lowest first. */
   function buildPieces () {
-    const cells = []
-    STONES.forEach((corners, n) => {
-      const cut = svgEl('clipPath', { id: `stone-${n}` })
-      cut.append(svgEl('path', { d: `M${corners.map(([x, y]) => `${x * 10} ${y * 10}`).join('L')}z` }))
-      const stone = svgEl('g', { 'clip-path': `url(#stone-${n})` })
-      for (let y = 0; y < 17; y++) {
-        for (let x = 0; x < 28; x++) {
-          if (![[0.1, 0.1], [0.9, 0.1], [0.5, 0.5], [0.1, 0.9], [0.9, 0.9]].some(([a, b]) => isInside(corners, x + a, y + b))) continue
-          const el = svgEl('rect', { x: x * 10 + 0.8, y: y * 10 + 0.8, width: 8.4, height: 8.4, rx: 0.8 })
-          stone.append(el)
-          cells.push({ el, place: (17 - y) * 28 + x })
-        }
+    const box = $('#detail-pieces')
+    const outline = STONES.map(corners => `M${corners.map(c => c.join(' ')).join('L')}z`).join('')
+    const shape = svgEl('clipPath', { id: 'pieces-shape' })
+    shape.append(svgEl('path', { d: outline }))
+    const stones = svgEl('g', { 'clip-path': 'url(#pieces-shape)' })
+    stones.append(svgEl('path', { d: outline, class: 'pieces-ground' }), svgEl('image', { href: '/icons/crystal.webp', width: 280, height: 344.5 }))
+    const spots = [0.15, 0.5, 0.85].flatMap(a => [0.15, 0.5, 0.85].map(b => [a, b]))
+    const covers = []
+    for (let y = HIGH - 1; y >= 0; y--) {
+      for (let x = 0; x < WIDE; x++) {
+        const cover = svgEl('rect', { x: x * BLOCK, y: y * BLOCK, width: BLOCK, height: BLOCK })
+        const shown = spots.filter(([a, b]) => STONES.some(s => isInside(s, (x + a) * BLOCK, (y + b) * BLOCK))).length
+        if (!shown) continue
+        stones.append(cover)
+        // A splinter at the edge clears together with the block beside it.
+        if (shown > 1) covers.push([cover])
+        else if (covers.length) covers[covers.length - 1].push(cover)
+        else covers.push([cover])
       }
-      $('#detail-pieces').append(cut, stone)
-    })
-    return cells.sort((a, b) => a.place - b.place).map(c => c.el)
+    }
+    const lines = [...Array(WIDE + 1)].map((_, x) => `M${x * BLOCK} 0V345`).concat([...Array(HIGH + 1)].map((_, y) => `M0 ${y * BLOCK}H280`)).join('')
+    stones.append(svgEl('path', { d: lines, class: 'pieces-lines' }))
+    box.append(shape, stones)
+    return covers
   }
   let blocks = null
   function updatePieces (d) {
     if (!blocks) blocks = buildPieces()
     const count = blocks.length
     const map = d.pieces || '9'.repeat(Math.round(d.progress * count)).padEnd(count, '0')
-    blocks.forEach((el, i) => {
+    let whole = true
+    blocks.forEach((covers, i) => {
       // The engine sends up to 336 slices, small torrents have fewer.
       const from = Math.floor(i * map.length / count)
       const slices = [...map.slice(from, Math.max(from + 1, Math.floor((i + 1) * map.length / count)))].map(Number)
       const mean = slices.reduce((a, b) => a + b) / slices.length
       const level = mean === 0 || mean === 9 ? mean : Math.min(8, Math.max(1, Math.round(mean)))
-      if (el._level === level) return
-      el._level = level
-      el.setAttribute('class', level ? `p${level}` : '')
+      if (level < 9) whole = false
+      if (covers._level === level) return
+      covers._level = level
+      for (const el of covers) el.setAttribute('class', level ? `p${level}` : '')
     })
+    $('#detail-pieces').classList.toggle('is-whole', whole)
   }
 
   /** The file "Play" should open: the biggest one this phone can show. */
