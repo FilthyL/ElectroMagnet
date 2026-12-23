@@ -87,6 +87,10 @@ fn text_is_readable_everywhere() {
             check(&format!("--live on {ground}"), get("--live"), get(ground), 3.0);
         }
         check("a button", get("--on-button"), get("--button"), 4.5);
+        check("a message", get("--on-toast"), get("--toast"), 4.5);
+        check("progress", get("--live"), get("--track"), 3.0);
+        check("a switch that is on", get("--on-button"), get("--live"), 3.0);
+        check("a switch that is off", get("--knob"), get("--track"), if dark { 3.0 } else { 1.0 });
         check("the block that adds", get("--on-button"), get("--facet"), 4.5);
         check("a sheet", get("--float-soft"), get("--float"), 4.5);
 
@@ -105,6 +109,18 @@ fn text_is_readable_everywhere() {
     }
     assert!(low.is_empty(), "too little contrast:\n{}", low.join("\n"));
     assert!(CSS.contains(".float .group { background: rgb(var(--ink-rgb) / .07)"), "this test measures it");
+}
+
+#[test]
+fn the_ground_is_the_same_everywhere() {
+    // In the page, in the browser's bar and on Android's first screen.
+    let (ground, ink) = (value(true, "--bg"), value(true, "--ink"));
+    assert!(HTML.contains(&format!("content=\"{ground}\" media=\"(prefers-color-scheme: dark)\"")));
+    assert!(HTML.contains(&format!("content=\"{}\" media=\"(prefers-color-scheme: light)\"", value(false, "--bg"))));
+    let night = include_str!("../../android/app/src/main/res/values-night/colors.xml").to_lowercase();
+    assert!(night.contains(&format!("\"canvas\">{ground}<")) && night.contains(&format!("\"ink\">{ink}<")), "{night}");
+    let day = include_str!("../../android/app/src/main/res/values/colors.xml").to_lowercase();
+    assert!(day.contains(&format!("\"canvas\">{}<", value(false, "--bg"))) && day.contains(&format!("\"ink\">{}<", value(false, "--ink"))), "{day}");
 }
 
 #[test]

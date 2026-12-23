@@ -5,6 +5,8 @@ however the phone tries to stop it.
   test.py app.apk              downloads a free film from the Internet Archive
   test.py app.apk x.torrent    uses this torrent; someone must connect to port 14240
 
+If there is a before.apk beside app.apk, that version is updated to this one.
+
 The emulator has to allow "adb root", which images without Google Play do.
 """
 import base64
@@ -226,8 +228,8 @@ def check_files(torrent, folder):
         assert int(size) == file['length'], file
 
 
-def install_and_start():
-    adb('install', '-r', sys.argv[1], time_limit=300)
+def install_and_start(app=None):
+    adb('install', '-r', app or sys.argv[1], time_limit=300)
     if int(shell('getprop ro.build.version.sdk')) >= 33:
         shell(f'pm grant {APP} android.permission.POST_NOTIFICATIONS')
     shell(f'dumpsys deviceidle whitelist +{APP}')
@@ -242,6 +244,51 @@ def again():
             api('torrents', file.read(), kind='application/x-bittorrent')
     else:
         api('search', {'id': PICKED['id'], 'title': PICKED['title'], 'source': PICKED.get('source') or ''})
+
+
+def seen():
+    """What the owner sees and has set. Leaves out what changes by the second."""
+    settings = {k: v for k, v in api('settings').items() if not k.startswith('total') and k != 'freeSpace'}
+    keep = ('name', 'torrentName', 'status', 'length', 'folder', 'order', 'downloadLimit', 'uploadLimit', 'addedAt', 'magnet', 'fileCount')
+    torrents = {}
+    for t in api('torrents')['torrents']:
+        there = api(f'torrents/{t["infoHash"]}')
+        torrents[t['infoHash']] = {k: there[k] for k in keep}
+        torrents[t['infoHash']]['files'] = [(f['path'], f['length'], f['wanted']) for f in there['files']]
+        torrents[t['infoHash']]['progress'] = there['progress']
+    return settings, torrents
+
+
+def update(older):
+    """Installs this version over an older one that is in use."""
+    adb('uninstall', APP)
+    install_and_start(older)
+    api('settings', {'downloadLimit': LIMIT, 'uploadLimit': 60_000, 'atOnce': 2, 'seedRatio': 2, 'seedMinutes': 1440, 'batterySaver': True,
+                     'night': True, 'nightFrom': 60, 'nightTo': 65, 'nightDown': 90_000})
+    again()
+    film = state()['infoHash']
+    wait('some of it is there', lambda: api(f'torrents/{film}')['progress'] > .05, 120)
+    api(f'torrents/{film}/name', {'name': 'My own name'})
+    api(f'torrents/{film}/limits', {'downloadLimit': 100_000, 'uploadLimit': 40_000})
+    api(f'torrents/{film}/pause', {}, 'POST')
+    api('create?name=My%20holiday.mp4', bytes(range(256)) * 4000, kind='application/octet-stream')
+    wait('both are there, one of them paused', lambda: sorted(t['status'] for t in api('torrents')['torrents']) == ['paused', 'seeding'], 60)
+    time.sleep(5)
+    settings, torrents = seen()
+    install_and_start()
+    wait('both are there again', lambda: sorted(t['status'] for t in api('torrents')['torrents']) == ['paused', 'seeding'], 60)
+    new_settings, new_torrents = seen()
+    for key, value in settings.items():
+        assert new_settings[key] == value, (key, value, new_settings[key])
+    assert new_torrents.keys() == torrents.keys(), new_torrents
+    for info, then in torrents.items():
+        now = new_torrents[info]
+        assert now.pop('progress') >= then.pop('progress') - .001, (now, then)
+        assert now == then, (now, then)
+    api(f'torrents/{film}/resume', {}, 'POST')
+    reached = api(f'torrents/{film}')['downloaded']
+    wait('it goes on from there', lambda: api(f'torrents/{film}')['downloaded'] > reached + 500_000, 90)
+    passed('installed over the version before, with the list and the settings kept')
 
 
 def main():
@@ -509,6 +556,10 @@ def main():
     path = api(f'torrents/{state()["infoHash"]}')['files'][0]['path']
     print(f'    saved as {path}')
     passed('works after uninstalling and installing it again')
+
+    older = os.path.join(os.path.dirname(sys.argv[1]), 'before.apk')
+    if os.path.exists(older):
+        update(older)
     print('ALL PASSED')
 
 
