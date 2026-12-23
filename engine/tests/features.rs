@@ -141,6 +141,13 @@ async fn one_torrent_can_have_its_own_limit() {
     let there = phone.until(hash, is("downloading")).await;
     assert_eq!(there["downloadLimit"], 100_000);
     assert!(there["progress"].as_f64() > Some(0.1), "it keeps what it had");
+    // It moves all the time, not only when another piece is complete.
+    let mut seen = std::collections::BTreeSet::new();
+    for _ in 0..30 {
+        seen.insert(phone.get(&format!("/api/torrents/{hash}")).await.json()["downloaded"].as_u64().unwrap());
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(seen.iter().any(|n| !n.is_multiple_of(common::PIECE as u64) && !(demo.meta.length - n).is_multiple_of(common::PIECE as u64)), "{seen:?}");
     let measure = async || phone.get(&format!("/api/torrents/{hash}")).await.json()["downloaded"].as_u64().unwrap();
     tokio::time::sleep(Duration::from_secs(1)).await;
     let before = measure().await;
