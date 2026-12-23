@@ -134,6 +134,15 @@ extern "system" fn Java_app_electromagnet_Engine_hold(mut env: JNIEnv, _: JClass
     }
 }
 
+/// Whether a VPN is on.
+#[unsafe(no_mangle)]
+extern "system" fn Java_app_electromagnet_Engine_vpn(_: JNIEnv, _: JClass, on: jboolean) {
+    if let Some((runtime, app)) = RUNNING.get() {
+        let _in = runtime.enter();
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| app.engine.vpn(on != 0)));
+    }
+}
+
 /// The buttons of the notification.
 #[unsafe(no_mangle)]
 extern "system" fn Java_app_electromagnet_Engine_pauseAll(_: JNIEnv, _: JClass, pause: jboolean) {

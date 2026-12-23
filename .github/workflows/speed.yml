@@ -1,0 +1,64 @@
+# Measures how steady downloads are, compared with the last release.
+name: Speed
+
+on:
+  push:
+    branches: [rust]
+    paths: [.github/speed/**, .github/workflows/speed.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  steady:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        line: [full, phone]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: v1.0.0-beta.4
+          path: old
+      - name: Build both
+        run: |
+          rustup toolchain install 1.97.0 --profile minimal
+          rustup default 1.97.0
+          (cd engine && cargo build --release --locked --bin electromagnet)
+          (cd old/engine && CARGO_TARGET_DIR=$PWD/../../old-target cargo build --release --locked --bin electromagnet)
+      - name: A whole DVD at full speed
+        if: matrix.line == 'full'
+        run: |
+          python3 .github/speed/steady.py new 0 engine/target/release/electromagnet
+          python3 .github/speed/steady.py beta-4 0 old-target/release/electromagnet
+      # 50 Mbit/s down and 10 up, 25 ms away: a usual phone or home connection.
+      - name: The speed of a phone
+        if: matrix.line == 'phone'
+        run: |
+          sudo modprobe -a sch_tbf sch_netem || (sudo apt-get update -q && sudo apt-get install -qy "linux-modules-extra-$(uname -r)" && sudo modprobe -a sch_tbf sch_netem)
+          card=$(ip route show default | sed -E 's/.*dev (\S+).*/\1/')
+          sudo ip netns add phone
+          sudo ip link add line type veth peer name wifi
+          sudo ip link set wifi netns phone
+          sudo ip addr add 10.77.0.1/24 dev line
+          sudo ip link set line up
+          sudo ip netns exec phone sh -c 'ip addr add 10.77.0.2/24 dev wifi; ip link set lo up; ip link set wifi up; ip route add default via 10.77.0.1'
+          sudo sysctl -q net.ipv4.ip_forward=1
+          sudo iptables -P FORWARD ACCEPT
+          sudo iptables -t nat -A POSTROUTING -s 10.77.0.0/24 -o "$card" -j MASQUERADE
+          sudo mkdir -p /etc/netns/phone && echo nameserver 1.1.1.1 | sudo tee /etc/netns/phone/resolv.conf
+          sudo ethtool -K line tso off gso off gro off || true
+          sudo ip netns exec phone ethtool -K wifi tso off gso off gro off || true
+          sudo tc qdisc add dev line root handle 1: tbf rate 50mbit burst 64kb latency 150ms
+          sudo ip netns exec phone tc qdisc add dev wifi root handle 1: tbf rate 10mbit burst 32kb latency 150ms
+          for round in 1 2; do
+            sudo ip netns exec phone env CARD=wifi RUNNER_TEMP="$RUNNER_TEMP" python3 .github/speed/steady.py beta-4 100 old-target/release/electromagnet
+            sudo ip netns exec phone env CARD=wifi RUNNER_TEMP="$RUNNER_TEMP" python3 .github/speed/steady.py new 100 engine/target/release/electromagnet
+            sudo ip netns exec phone env CARD=wifi MAX_SEEDS=1 RUNNER_TEMP="$RUNNER_TEMP" python3 .github/speed/steady.py max-seeds 100 engine/target/release/electromagnet
+          done

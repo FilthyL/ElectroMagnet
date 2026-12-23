@@ -10,6 +10,8 @@ pub mod auth;
 pub mod engine;
 pub mod http;
 pub mod meta;
+mod pace;
+pub mod router;
 pub mod rules;
 pub mod search;
 pub mod server;

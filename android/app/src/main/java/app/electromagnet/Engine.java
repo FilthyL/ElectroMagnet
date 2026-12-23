@@ -25,6 +25,7 @@ final class Engine {
     static volatile Supplier<String> activity = () -> null;
     static volatile BiConsumer<String, String> folder = (id, label) -> {};
     static volatile Consumer<String> holder = reason -> {};
+    static volatile Consumer<Boolean> network = vpn -> {};
     static volatile Consumer<Boolean> pauser = pause -> {};
 
     private Engine() {}
@@ -39,6 +40,9 @@ final class Engine {
 
     /** Why nothing may run right now: "wifi", "vpn", "charging" or "battery". Empty if all is well. */
     static native void hold(String reason);
+
+    /** Whether a VPN is on. The engine never opens a port on the router while one is. */
+    static native void vpn(boolean on);
 
     static native void pauseAll(boolean pause);
 
@@ -67,6 +71,7 @@ final class Engine {
                 activity = Engine::activity;
                 folder = Engine::choose;
                 holder = Engine::hold;
+                network = Engine::vpn;
                 pauser = Engine::pauseAll;
             } catch (LinkageError e) {
                 Log.e("engine", "could not start", e);

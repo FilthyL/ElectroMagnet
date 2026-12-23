@@ -17,6 +17,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
+import android.provider.Settings;
 import android.util.Base64;
 import android.util.Log;
 import android.view.View;
@@ -60,6 +61,7 @@ public class MainActivity extends Activity {
     private static final long POLL_MS = 100;
     private static final String FILE_LINK = "electromagnet-file";
     private static final String BACKGROUND_LINK = "electromagnet-background";
+    private static final String VPN_LINK = "electromagnet-vpn";
     private static final String FOLDER_LINK = "electromagnet-folder";
     private static final String SAVE_LINK = "electromagnet-save";
     /** The only two things that can be saved this way: a copy of the list, and a .torrent file. */
@@ -206,6 +208,7 @@ public class MainActivity extends Activity {
                 if (BACKGROUND_LINK.equals(url.getScheme()) && request.hasGesture() && !DownloadService.askToStayOn(MainActivity.this)) {
                     Toast.makeText(MainActivity.this, R.string.always_on, Toast.LENGTH_SHORT).show();
                 }
+                if (VPN_LINK.equals(url.getScheme()) && request.hasGesture()) showVpnSettings();
                 if (FOLDER_LINK.equals(url.getScheme()) && request.hasGesture()) chooseFolder("pick".equals(url.getSchemeSpecificPart()));
                 if (SAVE_LINK.equals(url.getScheme()) && request.hasGesture()) chooseWhereToSave(url.getSchemeSpecificPart());
                 return !owns(url.toString()); // anything else is not opened
@@ -280,6 +283,14 @@ public class MainActivity extends Activity {
         web.setVisibility(View.INVISIBLE);
         starting.setVisibility(View.VISIBLE);
         error.setText(R.string.error_start);
+    }
+
+    private void showVpnSettings() {
+        try {
+            startActivity(new Intent(Settings.ACTION_VPN_SETTINGS));
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, R.string.no_vpn_settings, Toast.LENGTH_LONG).show();
+        }
     }
 
     /** Opens the phone's own folder picker, or goes back to the normal folder. */
