@@ -1,4 +1,4 @@
-# Temporary, second try: finds out how much glass an emulated phone can draw.
+# Temporary, third try: finds out how much glass an emulated phone can draw.
 name: Glass
 on:
   push:
@@ -14,7 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         android: [35]
-        variant: [full, small, norim, noblur, nobar]
+        variant: [still, late, square, plain, scrim, half]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -24,9 +24,12 @@ jobs:
           python3 - ${{ matrix.variant }} <<'P'
           import sys
           css = open('public/styles.css').read()
-          extra = {'full': '', 'small': '.float.glass::after { top: 0 !important; right: 0 !important; bottom: 0 !important; left: 0 !important; -webkit-backdrop-filter: blur(14px) !important; backdrop-filter: blur(14px) !important; }',
-                   'norim': '.glass::before { display: none; }', 'noblur': '.float.glass::after { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }',
-                   'nobar': '.bar .bar-glass { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }'}[sys.argv[1]]
+          extra = {'still': '.float { animation: none !important; }',
+                   'late': '@keyframes glass { from, to { visibility: visible; } } .float.glass::after { visibility: hidden; animation: glass 1s .6s forwards; }',
+                   'square': '.float, .float::before, .float::after { border-radius: 0 !important; }',
+                   'plain': '.float { animation: none !important; border-radius: 0 !important; overflow: visible !important; } .float.glass::before { display: none; } .float.glass::after { top: 0 !important; right: 0 !important; bottom: 0 !important; left: 0 !important; }',
+                   'scrim': '.scrim { animation: none !important; background: none !important; }',
+                   'half': '.bar { display: none !important; } .round, .cover { display: none !important; }'}[sys.argv[1]]
           open('public/styles.css', 'w').write(css + '\n' + extra + '\n')
           P
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
