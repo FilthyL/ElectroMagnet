@@ -1,7 +1,7 @@
 /* ElectroMagnet
    Black, warm white and greys. One cool colour, --live, marks what is moving or switched on, and nothing else.
-   Only the bar at the bottom is real glass. Round buttons and short sheets have its rim and light.
-   Everything you read stays solid. The pieces of a torrent put the crystal together. */
+   What floats looks like glass by its rim and light: the bar at the bottom, round buttons and short sheets.
+   All of it is solid, so it is easy to read and light to draw. The pieces of a torrent put the crystal together. */
 
 :root {
   color-scheme: light dark;
@@ -18,10 +18,7 @@
   --facet: #33322f;
   --on-button: #fefefd;
   --danger: #b3261e;
-  --bar: #ffffff;
-  --bar-top: rgb(255 255 255 / .84);
-  --bar-low: rgb(255 255 255 / .62);
-  --bar-behind: blur(16px) saturate(1.7);
+  --bar: linear-gradient(180deg, #ffffff 30%, #f3f3f0);
   --float: #fbfbf9;
   --float-soft: #514f49;
   --float-danger: #a01c15;
@@ -54,10 +51,7 @@
     --facet: #ffffff;
     --on-button: #111110;
     --danger: #f58474;
-    --bar: #2a2a27;
-    --bar-top: rgb(82 81 77 / .6);
-    --bar-low: rgb(44 43 41 / .62);
-    --bar-behind: blur(16px) saturate(1.6) brightness(.56);
+    --bar: linear-gradient(180deg, #3b3a37, #242422 90%);
     --float: #232321;
     --float-soft: #bdbbb3;
     --float-danger: #ff9a8b;
@@ -98,13 +92,13 @@ a { color: inherit; text-decoration: none; }
 .form-error:empty { margin: 0; }
 .danger { color: var(--danger); }
 .spaced { margin-top: 16px; }
+.float .soft + .soft { margin-top: 10px; }
 
 /* ---------- glass ---------- */
-/* Only the bar at the bottom blurs what is behind it. Emulated phones with Android 13 to 15 crashed
-   when a blur was cut to shape by anything but its own round corners, and blur is heavy work for cheap ones.
-   Sheets are solid instead, with the same rim. */
+/* Drawn with light and a rim, without blurring what is behind: that closed emulated phones with
+   Android 13 to 15, and it is heavy work for cheap ones. */
 .glass { background: var(--float-glass); box-shadow: var(--shadow); --soft: var(--float-soft); --danger: var(--float-danger); }
-@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+@supports (-webkit-mask-composite: xor) {
   /* The rim that catches the light, brightest at two opposite corners. */
   .glass::before {
     content: ""; position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 1; border-radius: inherit; padding: 1px; pointer-events: none;
@@ -220,7 +214,7 @@ a { color: inherit; text-decoration: none; }
 
 /* the bar at the bottom: search, the block that adds, and settings */
 .dock { position: fixed; right: 0; bottom: 0; left: 0; z-index: 5; padding: 0 16px 18px; pointer-events: none; }
-/* The list fades out here: near the edge of a blur, some viewers let sharp text through. */
+/* The list fades out around the bar. */
 .dock::before { content: ""; position: absolute; z-index: -1; right: 0; bottom: 0; left: 0; height: 92px; background: linear-gradient(to top, var(--bg) 46%, rgb(0 0 0 / 0)); opacity: .96; }
 .add {
   position: relative; z-index: 0;
@@ -234,9 +228,6 @@ a { color: inherit; text-decoration: none; }
 .bar { position: relative; z-index: 0; pointer-events: auto; width: 100%; max-width: 420px; height: 68px; margin: 0 auto; display: flex; justify-content: space-between; border-radius: 22px; box-shadow: 0 12px 30px var(--shade); }
 .bar-glass, .bar-lines { position: absolute; z-index: -1; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
 .bar-glass { border-radius: 22px; background: var(--bar); }
-@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-  .bar-glass { background: linear-gradient(180deg, var(--bar-top), var(--bar-low)); -webkit-backdrop-filter: var(--bar-behind); backdrop-filter: var(--bar-behind); }
-}
 /* the space the block lands in, painted over the glass */
 .bar-gap { fill: var(--gap); }
 .bar-edge { fill: none; stroke: var(--line); stroke-width: 1.4; }
@@ -489,7 +480,6 @@ input::placeholder { color: var(--soft); opacity: 1; }
 @media (prefers-reduced-transparency: reduce) {
   .glass { background: var(--float); }
   .glass::before { display: none; }
-  .bar-glass { background: var(--bar); -webkit-backdrop-filter: none; backdrop-filter: none; }
   .round { background: var(--fill); }
 }
 

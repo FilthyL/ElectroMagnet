@@ -199,12 +199,15 @@ def press(text):
             shell(f'input tap {x} {y}')
             time.sleep(2)
 
-    def still():
-        # Notifications slide to a new place when they change. A finger waits for that too.
-        place = there()
-        return place if place and place == find(text) else None
-
-    x, y = wait(f'"{text}" is in the notification', still, 90)
+    # It slides into place, which takes a while on a busy phone. Tapped once, when it stands still.
+    x, y = wait(f'"{text}" is in the notification', there, 90)
+    for _ in range(20):
+        time.sleep(1.5)
+        now = find(text)
+        if now == (x, y):
+            break
+        x, y = now or (x, y)
+    print('    tapping', text, 'at', (x, y))
     shell(f'input tap {x} {y}')
 
 
@@ -390,6 +393,13 @@ def main():
     tap('Details')
     wait('the details open', lambda: find('Trackers'), 30)
     picture('details')
+    for _ in range(10):
+        shell('input keyevent BACK')
+        time.sleep(1)
+        shell(f'input tap {x} {y}')
+        time.sleep(1)
+    wait('the details still open', lambda: find('Trackers'), 30)
+    passed('the details open ten times in a row')
     tap('Trackers')
     answers = '(?:Working|No answer yet)[^"]*'
     wait('the trackers', lambda: find(answers), 30)

@@ -182,8 +182,9 @@ fn the_piece_map_shows_which_parts_have_arrived() {
 fn private_torrents_are_only_mentioned_to_their_own_tracker() {
     let own = |n: usize| (0..n).map(|i| format!("https://t{i}.example.org/announce")).collect::<Vec<_>>();
     assert_eq!(more_trackers(&own(1), true).count(), 0);
-    assert_eq!(more_trackers(&own(1), false).count(), 7);
-    assert_eq!(more_trackers(&own(8), false).count(), 0, "it has enough of its own");
+    assert_eq!(more_trackers(&own(30), true).count(), 0);
+    assert_eq!(more_trackers(&own(1), false).count(), 8);
+    assert_eq!(more_trackers(&own(30), false).count(), 8, "its own may all be gone");
     let known: Vec<String> = more_trackers(&[], false).take(1).map(str::to_owned).collect();
     assert_eq!(more_trackers(&known, false).count(), 7, "none twice");
     let file = |end: &str| format!("d4:infod6:lengthi5e4:name1:x12:piece lengthi16384e6:pieces20:{}{end}ee", "x".repeat(20));

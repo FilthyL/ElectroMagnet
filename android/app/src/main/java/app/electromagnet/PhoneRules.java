@@ -16,6 +16,12 @@ final class PhoneRules {
 
     private PhoneRules() {}
 
+    static boolean isOnVpn(Context context) {
+        ConnectivityManager networks = context.getSystemService(ConnectivityManager.class);
+        NetworkCapabilities now = networks.getNetworkCapabilities(networks.getActiveNetwork());
+        return now != null && now.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
+    }
+
     /** Why nothing may run right now, or an empty text. `rules` are the settings, as the engine reports them. */
     static String reason(Context context, JSONObject rules) {
         ConnectivityManager networks = context.getSystemService(ConnectivityManager.class);

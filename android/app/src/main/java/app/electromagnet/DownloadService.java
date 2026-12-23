@@ -113,6 +113,8 @@ public class DownloadService extends Service {
     private void check() {
         JSONObject status = Engine.status();
         if (status != null) {
+            boolean vpn = PhoneRules.isOnVpn(this);
+            if (status.isNull("vpn") || status.optBoolean("vpn") != vpn) Engine.network.accept(vpn);
             JSONObject rules = status.optJSONObject("rules");
             String reason = rules == null ? "" : PhoneRules.reason(this, rules);
             if (!reason.equals(status.optString("held").replace("null", ""))) {

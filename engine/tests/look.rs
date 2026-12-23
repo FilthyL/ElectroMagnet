@@ -69,11 +69,6 @@ fn contrast(a: Colour, b: Colour) -> f64 {
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
-/// The number in "brightness(.5)", or 1.
-fn brightness(filter: &str) -> f64 {
-    filter.split_once("brightness(").map_or(1.0, |(_, rest)| rest.split(')').next().unwrap().parse().unwrap())
-}
-
 #[test]
 fn text_is_readable_everywhere() {
     let mut low = Vec::new();
@@ -93,20 +88,15 @@ fn text_is_readable_everywhere() {
         }
         check("a button", get("--on-button"), get("--button"), 4.5);
         check("the block that adds", get("--on-button"), get("--facet"), 4.5);
-        for solid in ["--bar", "--float"] {
-            check(solid, get(if solid == "--bar" { "--ink" } else { "--float-soft" }), get(solid), 4.5);
-        }
+        check("a sheet", get("--float-soft"), get("--float"), 4.5);
 
-        // Behind the bar can be a picture of any colour. The worst is as light or dark as the text.
-        let worst = if dark { [255.0, 255.0, 255.0, 1.0] } else { [0.0, 0.0, 0.0, 1.0] };
-        let dim = brightness(value(dark, "--bar-behind"));
-        let blurred = worst.map(|v| v * dim);
-        for part in ["--bar-top", "--bar-low"] {
-            check(&format!("the bar, {part}"), get("--ink"), over(get(part), [blurred[0], blurred[1], blurred[2], 1.0]), 4.5);
+        for bar in colours(value(dark, "--bar")) {
+            check("the bar", get("--ink"), bar, 4.5);
         }
         let veil = { let ink = get("--ink"); [ink[0], ink[1], ink[2], 0.07] };
         for glass in colours(value(dark, "--float-glass")) {
-            let ground = over(glass, worst);
+            assert!(glass[3] >= 1.0, "sheets are solid");
+            let ground = glass;
             for text in ["--ink", "--float-soft", "--float-danger"] {
                 check(&format!("{text} on a floating sheet"), get(text), ground, 4.5);
             }
@@ -118,17 +108,20 @@ fn text_is_readable_everywhere() {
 }
 
 #[test]
-fn only_the_bar_blurs() {
-    // Emulated phones with Android 13, 14 and 15 crashed when a large sheet with round corners did.
-    for line in CSS.lines().filter(|l| l.contains("backdrop-filter:") && !l.trim_start().starts_with("@supports")) {
-        assert!(line.trim_start().starts_with(".bar-glass {"), "{line}");
+fn nothing_blurs() {
+    // Emulated phones with Android 13, 14 and 15 closed when something blurred what is behind it.
+    for text in [CSS, HTML, JS] {
+        for heavy in ["backdrop-filter", "backdropFilter", "filter: ", "<filter", "feGaussianBlur", "clip-path: path"] {
+            assert!(!text.contains(heavy), "{heavy}");
+        }
     }
-    assert!(!CSS.contains(" filter: blur") && !CSS.contains("clip-path: path"));
 }
 
 #[test]
-fn there_is_no_pink_or_violet() {
-    for (place, text) in [("styles.css", CSS), ("index.html", HTML), ("app.js", JS), ("icon.svg", include_str!("../../public/icons/icon.svg"))] {
+fn there_is_no_pink_or_violet_and_no_orange() {
+    for (place, text) in [("styles.css", CSS), ("index.html", HTML), ("app.js", JS), ("icon.svg", include_str!("../../public/icons/icon.svg")), ("manifest", include_str!("../../public/manifest.webmanifest")),
+        ("Android", include_str!("../../android/app/src/main/res/values/colors.xml")), ("Android at night", include_str!("../../android/app/src/main/res/values-night/colors.xml")),
+        ("the icon", include_str!("../../android/app/src/main/res/drawable/ic_launcher_background.xml"))] {
         for c in colours(text) {
             let (r, g, b) = (c[0] / 255.0, c[1] / 255.0, c[2] / 255.0);
             let (most, least) = (r.max(g).max(b), r.min(g).min(b));
@@ -138,6 +131,7 @@ fn there_is_no_pink_or_violet() {
             }
             let hue = 60.0 * if most == r { ((g - b) / spread).rem_euclid(6.0) } else if most == g { (b - r) / spread + 2.0 } else { (r - g) / spread + 4.0 };
             assert!(!(250.0..345.0).contains(&hue), "{place}: {c:?} is pink or violet");
+            assert!(!(14.0..65.0).contains(&hue), "{place}: {c:?} is orange or copper");
         }
     }
 }

@@ -238,6 +238,15 @@ public class MainActivityTest {
     }
 
     @Test
+    public void theVpnSettingsCanBeOpened() throws Exception {
+        MainActivity a = openReady(new Intent(Intent.ACTION_MAIN));
+        while (shadowOf(a).getNextStartedActivity() != null) { /* such as the question about notifications */ }
+        WebView web = a.findViewById(R.id.web);
+        assertTrue(shadowOf(web).getWebViewClient().shouldOverrideUrlLoading(web, request("electromagnet-vpn:")));
+        assertEquals(android.provider.Settings.ACTION_VPN_SETTINGS, shadowOf(a).getNextStartedActivity().getAction());
+    }
+
+    @Test
     public void rulesAboutThePhoneAreFollowed() throws Exception {
         Application app = RuntimeEnvironment.getApplication();
         ConnectivityManager networks = app.getSystemService(ConnectivityManager.class);
@@ -250,7 +259,9 @@ public class MainActivityTest {
         shadowOf(now).addTransportType(NetworkCapabilities.TRANSPORT_WIFI);
         assertEquals("", PhoneRules.reason(app, new JSONObject("{\"wifiOnly\":true}")));
         assertEquals("vpn", PhoneRules.reason(app, new JSONObject("{\"vpnOnly\":true}")));
+        assertFalse(PhoneRules.isOnVpn(app));
         shadowOf(now).addTransportType(NetworkCapabilities.TRANSPORT_VPN);
+        assertTrue(PhoneRules.isOnVpn(app));
         assertEquals("", PhoneRules.reason(app, new JSONObject("{\"vpnOnly\":true,\"wifiOnly\":true}")));
         assertEquals("new connections stay inside it", networks.getActiveNetwork(), networks.getBoundNetworkForProcess());
         PhoneRules.reason(app, new JSONObject());
@@ -271,6 +282,8 @@ public class MainActivityTest {
         List<String> told = new ArrayList<>();
         Engine.holder = reason -> told.add("hold " + reason);
         Engine.pauser = pause -> told.add("pause " + pause);
+        List<Boolean> vpn = new ArrayList<>();
+        Engine.network = vpn::add;
         Engine.activity = () -> told.isEmpty()
                 ? "{\"downloading\":1,\"speed\":0,\"done\":null,\"held\":null,\"rules\":{\"vpnOnly\":true}}"
                 : "{\"downloading\":0,\"waiting\":1,\"speed\":0,\"done\":null,\"held\":\"vpn\",\"rules\":{\"vpnOnly\":true}}";
@@ -278,6 +291,7 @@ public class MainActivityTest {
         DownloadService s = Robolectric.buildService(DownloadService.class).create().get();
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3));
         assertEquals(List.of("hold vpn"), told);
+        assertTrue("the engine knows there is no VPN", !vpn.isEmpty() && !vpn.contains(true));
         android.app.Notification shown = shadowOf(s).getLastForegroundNotification();
         assertEquals(s.getString(R.string.waiting_vpn), shown.extras.getString(android.app.Notification.EXTRA_TITLE));
         assertFalse("the phone may sleep", ShadowPowerManager.getLatestWakeLock() != null && ShadowPowerManager.getLatestWakeLock().isHeld());

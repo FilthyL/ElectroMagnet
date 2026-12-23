@@ -115,6 +115,26 @@ async fn everything_waits_while_the_phone_says_so() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn max_seeds_can_be_switched_while_downloading() {
+    let demo = demo(&[]);
+    let (_session, peer, _keep) = someone(&demo, Some(400_000)).await;
+    let phone = phone_with_peer(peer).await;
+    let hash = demo.meta.hash.as_str();
+    phone.upload(&demo.bytes).await;
+    let before = phone.until(hash, |t| t["progress"].as_f64() > Some(0.2)).await["progress"].as_f64().unwrap();
+    let on = post(&phone, "/api/settings", json!({ "maxSeeds": true, "direct": true })).await.json();
+    assert_eq!((on["maxSeeds"].as_bool(), on["direct"].as_bool(), on["vpn"].is_null()), (Some(true), Some(true), true));
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    let after = phone.until(hash, is("downloading")).await["progress"].as_f64().unwrap();
+    assert!(after > before - 0.05, "{before} {after}");
+    phone.app.engine.vpn(true);
+    assert_eq!(phone.app.engine.status()["vpn"], true);
+    let off = post(&phone, "/api/settings", json!({ "maxSeeds": false })).await.json();
+    assert_eq!((off["maxSeeds"].as_bool(), off["direct"].as_bool()), (Some(false), Some(false)));
+    phone.until(hash, done).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn seeding_stops_by_the_rules() {
     let demo = demo(&[]);
     let (_session, peer, _keep) = someone(&demo, None).await;

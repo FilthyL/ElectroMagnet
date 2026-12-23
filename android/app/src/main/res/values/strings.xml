@@ -27,4 +27,5 @@
     <string name="saved">Saved</string>
     <string name="error_save">That couldn’t be saved.</string>
     <string name="finished">Finished downloading</string>
+    <string name="no_vpn_settings">This phone has no VPN settings. Open your VPN’s own app instead.</string>
 </resources>

@@ -1513,11 +1513,20 @@
     $('#folder-pick').href = 'electromagnet-folder:pick'
     $('#folder-pick').lastElementChild.hidden = false
     $('#phone-rules').hidden = false
+    $('#seeds-vpn').hidden = false
     $('#backup-save').href = saveLink('backup', 'ElectroMagnet list.json')
   } else if (/Android/.test(navigator.userAgent)) {
     $('#install-help').textContent = 'To use it like an app: in Chrome, open the menu, then tap Add to Home screen.'
   }
   let pairTimer = null
+  /** For a sheet that was opened from the settings: goes back to the same place in them. */
+  function backToSettings () {
+    const at = $('#sheet-settings').scrollTop
+    return () => {
+      openSheet('sheet-settings')
+      $('#sheet-settings').scrollTop = at
+    }
+  }
   $('#open-settings').addEventListener('click', async () => {
     openSheet('sheet-settings')
     try {
@@ -1544,6 +1553,8 @@
   }
   function showRules (s) {
     document.querySelectorAll('[data-rule]').forEach(box => { box.checked = s[box.dataset.rule] })
+    $('#max-seeds').checked = s.maxSeeds
+    say($('#max-seeds-note'), seedsNote(s))
     $('#night-rules').hidden = !s.night
     write('night-from', clock(s.nightFrom))
     write('night-to', clock(s.nightTo))
@@ -1553,6 +1564,29 @@
     choose($('#seed-ratio'), String(s.seedRatio))
     choose($('#seed-time'), String(s.seedMinutes), `${s.seedMinutes} minutes`)
   }
+  /** What "Max seeds" does right now. */
+  function seedsNote (s) {
+    if (!s.maxSeeds) return 'Connects to more people at once. Best with a VPN.'
+    if (s.portOpen) return 'More connections, and others can connect to you.'
+    if (s.vpn || s.vpnOnly) return 'More connections. With a VPN, your router isn’t asked to let others in.'
+    return s.direct ? 'More connections. Your router hasn’t let others in so far, and not every router does.' : 'More connections. Turn it off and on again to also let others connect to you.'
+  }
+  $('#max-seeds').addEventListener('change', async e => {
+    if (!e.target.checked) return setRule({ maxSeeds: false })
+    e.target.checked = false // until it has been decided
+    const s = await act(() => api('/api/settings'))
+    if (!s) return
+    if (s.vpn || s.vpnOnly) return setRule({ maxSeeds: true })
+    openSheet('sheet-seeds', backToSettings())
+  })
+  $('#seeds-on').addEventListener('click', async () => {
+    await setRule({ maxSeeds: true, direct: true })
+    closeSheet()
+    setTimeout(async () => { // the router takes a moment to answer
+      try { showRules(await api('/api/settings')) } catch {}
+    }, 9000)
+  })
+  $('#seeds-vpn').addEventListener('click', () => setTimeout(closeSheet)) // after the link has been followed
   // Each of these is saved as soon as it is changed.
   let rulesSaved = 0
   async function setRule (json) {
@@ -1604,7 +1638,7 @@
     } catch {}
   })
   $('#open-licences').addEventListener('click', async () => {
-    openSheet('sheet-licences', () => openSheet('sheet-settings'))
+    openSheet('sheet-licences', backToSettings())
     const el = $('#licences-text')
     if (el.textContent) return
     try {
