@@ -250,6 +250,7 @@ public class MainActivityTest {
         MainActivity a = openReady(new Intent(Intent.ACTION_MAIN));
         WebView web = a.findViewById(R.id.web);
         assertEquals(0xFF000000, behindThePage(a));
+        assertTrue("the page is told", web.getSettings().getUserAgentString().endsWith(" Night ElectromagnetPhone"));
         assertTrue(shadowOf(web).getWebViewClient().shouldOverrideUrlLoading(web, request("electromagnet-look:grey")));
         assertEquals(0xFF252628, behindThePage(a));
         shadowOf(web).getWebViewClient().shouldOverrideUrlLoading(web, request("electromagnet-look:pink"));

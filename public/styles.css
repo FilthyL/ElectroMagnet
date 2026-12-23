@@ -4,7 +4,7 @@
    All of it is solid, so it is easy to read and light to draw. The pieces of a torrent put the crystal together. */
 
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --bg: #f7f7f5;
   --sheet: #fefefd;
   --ink: #1c1b19;
@@ -45,83 +45,82 @@
   --spring: cubic-bezier(.2, .9, .25, 1);
 }
 
-/* Every dark colour is here: pure black with clear glass, or grey if the owner prefers it (look.js).
+/* Every dark colour is here: pure black with clear glass, or grey if the owner prefers it. look.js decides.
    index.html, look.js and Android's values-night/colors.xml repeat --bg, and the last one --ink. */
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #000000;
-    --sheet: #08090a;
-    --ink: #e9ebed;
-    --ink-rgb: 233 235 237;
-    --live: #86c9ee;
-    --soft: #a3a7ac;
-    --fill: #1b1c1f;
-    --track: #2e3034;
-    --line: rgb(233 235 237 / .11);
-    --button: #dfe2e5;
-    --facet: #f1f3f5;
-    --on-button: #0b0c0d;
-    --danger: #f58474;
-    --bar: linear-gradient(180deg, #3c3f44 0%, #1d1f22 46%, #131416 100%);
-    --float: #17181a;
-    --float-soft: #b4b8bd;
-    --float-danger: #ff9a8b;
-    --float-glass: linear-gradient(180deg, #33363b 0, #1a1c1e 84px, #101113 100%);
-    --group: linear-gradient(180deg, #1f2124, #131416);
-    --group-edge: inset 0 .5px 0 rgb(255 255 255 / .22), inset 0 0 0 .5px rgb(255 255 255 / .09);
-    --secondary: linear-gradient(180deg, #292b2f, #17181a);
-    --secondary-edge: inset 0 .5px 0 rgb(255 255 255 / .28), inset 0 0 0 .5px rgb(255 255 255 / .1);
-    --tall-edge: inset 0 1px 0 rgb(255 255 255 / .2);
-    --gap: #000000;
-    --knob: #e9ebed;
-    --scrim: rgb(0 0 0 / .62);
-    --toast: #2a2c30;
-    --on-toast: #e9ebed;
-    --light: .85;
-    --shade: rgb(0 0 0 / .7);
-    --rim: linear-gradient(160deg, rgb(255 255 255 / .75) 0%, rgb(255 255 255 / .2) 26%, rgb(255 255 255 / .06) 60%, rgb(160 215 245 / .5) 100%);
-    --round: linear-gradient(180deg, rgb(255 255 255 / .2), rgb(255 255 255 / .05));
-    --round-edge: inset 0 0 0 .5px rgb(255 255 255 / .26), inset 0 1px 0 rgb(255 255 255 / .22);
-    --shadow: 0 0 0 .5px rgb(255 255 255 / .06), 0 14px 36px #000000;
-  }
-  :root.grey {
-    --bg: #252628;
-    --sheet: #2e2f32;
-    --ink: #dcdee1;
-    --ink-rgb: 220 222 225;
-    --live: #8fc7e6;
-    --soft: #a9acb1;
-    --fill: #393b3e;
-    --track: #4b4d52;
-    --line: rgb(220 222 225 / .15);
-    --button: #c6c9ce;
-    --facet: #d6d9dd;
-    --on-button: #1e1f21;
-    --danger: #f59485;
-    --bar: linear-gradient(180deg, #4a4c50, #37393c 90%);
-    --float: #36383b;
-    --float-soft: #c0c3c8;
-    --float-danger: #ffa698;
-    --float-glass: linear-gradient(180deg, #43454a, #343639 90px);
-    --group: var(--fill);
-    --group-edge: none;
-    --secondary: var(--fill);
-    --secondary-edge: none;
-    --tall-edge: none;
-    --gap: #1f2022;
-    --knob: #dcdee1;
-    --scrim: rgb(20 21 22 / .55);
-    --toast: #4a4c50;
-    --on-toast: #dcdee1;
-    --light: .62;
-    --shade: rgb(0 0 0 / .4);
-    --rim: linear-gradient(160deg, rgb(255 255 255 / .62) 0%, rgb(255 255 255 / .14) 30%, rgb(255 255 255 / .05) 62%, rgb(255 255 255 / .38) 100%);
-    --round: linear-gradient(180deg, rgb(255 255 255 / .17), rgb(255 255 255 / .07));
-    --round-edge: inset 0 0 0 .5px rgb(255 255 255 / .22), inset 0 1px 0 rgb(255 255 255 / .16);
-    --shadow: 0 0 0 .5px rgb(0 0 0 / .35), 0 12px 32px rgb(0 0 0 / .38);
-  }
-  #grey-note { display: none; }
+:root.dark {
+  color-scheme: dark;
+  --bg: #000000;
+  --sheet: #08090a;
+  --ink: #e9ebed;
+  --ink-rgb: 233 235 237;
+  --live: #86c9ee;
+  --soft: #a3a7ac;
+  --fill: #1b1c1f;
+  --track: #2e3034;
+  --line: rgb(233 235 237 / .11);
+  --button: #dfe2e5;
+  --facet: #f1f3f5;
+  --on-button: #0b0c0d;
+  --danger: #f58474;
+  --bar: linear-gradient(180deg, #3c3f44 0%, #1d1f22 46%, #131416 100%);
+  --float: #17181a;
+  --float-soft: #b4b8bd;
+  --float-danger: #ff9a8b;
+  --float-glass: linear-gradient(180deg, #33363b 0, #1a1c1e 84px, #101113 100%);
+  --group: linear-gradient(180deg, #1f2124, #131416);
+  --group-edge: inset 0 .5px 0 rgb(255 255 255 / .22), inset 0 0 0 .5px rgb(255 255 255 / .09);
+  --secondary: linear-gradient(180deg, #292b2f, #17181a);
+  --secondary-edge: inset 0 .5px 0 rgb(255 255 255 / .28), inset 0 0 0 .5px rgb(255 255 255 / .1);
+  --tall-edge: inset 0 1px 0 rgb(255 255 255 / .2);
+  --gap: #000000;
+  --knob: #e9ebed;
+  --scrim: rgb(0 0 0 / .62);
+  --toast: #2a2c30;
+  --on-toast: #e9ebed;
+  --light: .85;
+  --shade: rgb(0 0 0 / .7);
+  --rim: linear-gradient(160deg, rgb(255 255 255 / .75) 0%, rgb(255 255 255 / .2) 26%, rgb(255 255 255 / .06) 60%, rgb(160 215 245 / .5) 100%);
+  --round: linear-gradient(180deg, rgb(255 255 255 / .2), rgb(255 255 255 / .05));
+  --round-edge: inset 0 0 0 .5px rgb(255 255 255 / .26), inset 0 1px 0 rgb(255 255 255 / .22);
+  --shadow: 0 0 0 .5px rgb(255 255 255 / .06), 0 14px 36px #000000;
 }
+:root.dark.grey {
+  --bg: #252628;
+  --sheet: #2e2f32;
+  --ink: #dcdee1;
+  --ink-rgb: 220 222 225;
+  --live: #8fc7e6;
+  --soft: #a9acb1;
+  --fill: #393b3e;
+  --track: #4b4d52;
+  --line: rgb(220 222 225 / .15);
+  --button: #c6c9ce;
+  --facet: #d6d9dd;
+  --on-button: #1e1f21;
+  --danger: #f59485;
+  --bar: linear-gradient(180deg, #4a4c50, #37393c 90%);
+  --float: #36383b;
+  --float-soft: #c0c3c8;
+  --float-danger: #ffa698;
+  --float-glass: linear-gradient(180deg, #43454a, #343639 90px);
+  --group: var(--fill);
+  --group-edge: none;
+  --secondary: var(--fill);
+  --secondary-edge: none;
+  --tall-edge: none;
+  --gap: #1f2022;
+  --knob: #dcdee1;
+  --scrim: rgb(20 21 22 / .55);
+  --toast: #4a4c50;
+  --on-toast: #dcdee1;
+  --light: .62;
+  --shade: rgb(0 0 0 / .4);
+  --rim: linear-gradient(160deg, rgb(255 255 255 / .62) 0%, rgb(255 255 255 / .14) 30%, rgb(255 255 255 / .05) 62%, rgb(255 255 255 / .38) 100%);
+  --round: linear-gradient(180deg, rgb(255 255 255 / .17), rgb(255 255 255 / .07));
+  --round-edge: inset 0 0 0 .5px rgb(255 255 255 / .22), inset 0 1px 0 rgb(255 255 255 / .16);
+  --shadow: 0 0 0 .5px rgb(0 0 0 / .35), 0 12px 32px rgb(0 0 0 / .38);
+}
+.dark #grey-note { display: none; }
 
 * { box-sizing: border-box; margin: 0; padding: 0; min-width: 0; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }

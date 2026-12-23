@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
@@ -197,7 +198,9 @@ public class MainActivity extends Activity {
         s.setDomStorageEnabled(true); // so the page can remember the order of the list, and whether to ask for files
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         s.setTextZoom(100);
-        s.setUserAgentString(s.getUserAgentString() + " ElectromagnetPhone"); // the page leaves out what only makes sense on a computer
+        // The page leaves out what only makes sense on a computer, and follows the phone's dark mode.
+        boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        s.setUserAgentString(s.getUserAgentString() + (night ? " Night" : "") + " ElectromagnetPhone");
         paint();
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
         WebView.setWebContentsDebuggingEnabled((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0);

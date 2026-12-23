@@ -51,8 +51,8 @@ use Look::{Black, Grey, Light};
 /// What the page uses in this look. Grey takes what it doesn't say from black, and black from light.
 fn value(look: Look, name: &str) -> &'static str {
     let light = CSS.find(":root {").unwrap();
-    let black = CSS[light + 1..].find(":root {").unwrap() + light + 1;
-    let grey = CSS.find(":root.grey {").unwrap();
+    let black = CSS.find(":root.dark {").unwrap();
+    let grey = CSS.find(":root.dark.grey {").unwrap();
     let find = |from: usize| {
         let block = &CSS[from..from + CSS[from..].find('}').unwrap()];
         block.split_once(&format!(" {name}: ")).map(|(_, rest)| rest.split(';').next().unwrap())
@@ -155,6 +155,9 @@ fn the_ground_is_the_same_everywhere() {
     // Before the stylesheet and without waiting, so there is no black flash before the grey.
     let (first, then) = (HTML.find("<script src=\"/look.js\"></script>").unwrap(), HTML.find("rel=\"stylesheet\"").unwrap());
     assert!(first < then);
+    // Viewers from 2019 and 2020 don't tell the page that the phone is dark. The app does.
+    assert!(!CSS.contains("prefers-color-scheme") && LOOK.contains("/ Night ElectromagnetPhone$/"));
+    assert!(include_str!("../../android/app/src/main/java/app/electromagnet/MainActivity.java").contains("(night ? \" Night\" : \"\") + \" ElectromagnetPhone\""));
 }
 
 #[test]
