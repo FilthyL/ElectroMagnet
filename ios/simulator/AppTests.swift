@@ -422,7 +422,7 @@ final class AppTests: XCTestCase {
             connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { data, _, isLast, error in
                 if let data { answer += data }
                 if isLast || error != nil {
-                    problem = answer.isEmpty ? error ?? URLError(.badServerResponse) : nil
+                    problem = answer.isEmpty ? (error as Error?) ?? URLError(.badServerResponse) : nil
                     done.signal()
                 } else {
                     receive()

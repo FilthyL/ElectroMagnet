@@ -84,6 +84,14 @@ jobs:
         run: |
           rustup toolchain install 1.97.0 --profile minimal --component clippy
           rustup default 1.97.0
+      # First, because the engine takes much longer to build.
+      - name: Check the Swift code
+        run: |
+          platform=$(xcrun --sdk iphonesimulator --show-sdk-platform-path)
+          check=(xcrun --sdk iphonesimulator swiftc -typecheck -target x86_64-apple-ios16.4-simulator)
+          "${check[@]}" -import-objc-header ios/App/engine.h ios/App/*.swift
+          "${check[@]}" -D TESTING -Xcc -DTESTING -import-objc-header ios/App/engine.h ios/App/*.swift
+          "${check[@]}" -F "$platform/Developer/Library/Frameworks" -I "$platform/Developer/usr/lib" ios/simulator/*.swift ios/App/PhoneRules.swift
       # Saves time. Not used for the app that is released.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
