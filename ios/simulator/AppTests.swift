@@ -1,3 +1,4 @@
+import Network
 import XCTest
 
 /// Uses the app in an iPhone Simulator the way a person would, and asks the engine
@@ -301,7 +302,10 @@ final class AppTests: XCTestCase {
         app.launchEnvironment["TEST_PEER"] = settings["PEER"]
         app.launch()
         seen("Search or add a torrent", 120)
-        XCTAssert(eventually(30) { (try? self.signIn()) != nil }, "the engine doesn't answer")
+        var problem: Error?
+        XCTAssert(eventually(30) {
+            do { try self.signIn(); return true } catch { problem = error; return false }
+        }, "the engine doesn't answer: \(problem.map { "\($0)" } ?? "")")
     }
 
     private func thing(_ label: String) -> XCUIElement {
@@ -394,24 +398,48 @@ final class AppTests: XCTestCase {
 
     @discardableResult
     private func api(_ path: String, _ body: [String: Any]? = nil, file: Data? = nil, method: String? = nil) throws -> Any {
-        var request = URLRequest(url: try XCTUnwrap(URL(string: "http://127.0.0.1:8787/api/\(path)")), timeoutInterval: 10)
-        request.httpMethod = method ?? (body == nil && file == nil ? "GET" : "POST")
-        request.httpBody = try file ?? body.map { try JSONSerialization.data(withJSONObject: $0) }
-        request.setValue(file == nil ? "application/json" : "application/x-bittorrent", forHTTPHeaderField: "Content-Type")
-        request.setValue("1", forHTTPHeaderField: "X-Electromagnet")
-        request.setValue(cookie, forHTTPHeaderField: "Cookie")
-        request.httpShouldHandleCookies = false
-        var answer: Result<(Data, HTTPURLResponse), Error> = .failure(URLError(.timedOut))
+        let data = try file ?? body.map { try JSONSerialization.data(withJSONObject: $0) } ?? Data()
+        let head = [
+            "\(method ?? (body == nil && file == nil ? "GET" : "POST")) /api/\(path) HTTP/1.1", "Host: 127.0.0.1:8787", "Connection: close", "X-Electromagnet: 1",
+            "Content-Type: \(file == nil ? "application/json" : "application/x-bittorrent")", "Content-Length: \(data.count)", "Cookie: \(cookie)"
+        ]
+        let answer = try send(Data((head.joined(separator: "\r\n") + "\r\n\r\n").utf8) + data)
+        guard let end = answer.range(of: Data("\r\n\r\n".utf8)) else { throw URLError(.badServerResponse) }
+        let lines = String(decoding: answer[..<end.lowerBound], as: UTF8.self).components(separatedBy: "\r\n")
+        guard lines[0].hasPrefix("HTTP/1.1 2") else { throw URLError(.badServerResponse, userInfo: ["said": lines[0]]) }
+        if let new = lines.first(where: { $0.lowercased().hasPrefix("set-cookie: ") }) { cookie = String(new.dropFirst(12).prefix { $0 != ";" }) }
+        return try JSONSerialization.jsonObject(with: answer[end.upperBound...])
+    }
+
+    /// Over a plain connection, because iOS keeps the usual web client of a test from unencrypted addresses.
+    private func send(_ request: Data) throws -> Data {
+        let connection = NWConnection(host: "127.0.0.1", port: 8787, using: .tcp)
+        defer { connection.cancel() }
         let done = DispatchSemaphore(value: 0)
-        URLSession.shared.dataTask(with: request) { data, response, error in
-            if let data, let response = response as? HTTPURLResponse { answer = .success((data, response)) } else if let error { answer = .failure(error) }
-            done.signal()
-        }.resume()
+        var answer = Data()
+        var problem: Error? = URLError(.timedOut)
+        func receive() {
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { data, _, isLast, error in
+                if let data { answer += data }
+                if isLast || error != nil {
+                    problem = answer.isEmpty ? error ?? URLError(.badServerResponse) : nil
+                    done.signal()
+                } else {
+                    receive()
+                }
+            }
+        }
+        connection.stateUpdateHandler = { state in
+            // "Waiting" means refused, and that it would try again later.
+            if case .waiting(let error) = state { problem = error; done.signal() }
+            if case .failed(let error) = state { problem = error; done.signal() }
+        }
+        connection.start(queue: DispatchQueue(label: "connection"))
+        connection.send(content: request, completion: .contentProcessed { _ in })
+        receive()
         _ = done.wait(timeout: .now() + 15)
-        let (data, response) = try answer.get()
-        guard response.statusCode < 300 else { throw URLError(.badServerResponse, userInfo: ["said": String(decoding: data, as: UTF8.self)]) }
-        if let new = response.value(forHTTPHeaderField: "Set-Cookie") { cookie = String(new.prefix { $0 != ";" }) }
-        return try JSONSerialization.jsonObject(with: data)
+        if let problem { throw problem }
+        return answer
     }
 
     private func torrents() throws -> [[String: Any]] {
@@ -446,7 +474,17 @@ final class AppTests: XCTestCase {
 
     private func folder(_ name: String) throws -> URL { URL(fileURLWithPath: try XCTUnwrap(settings[name], "\(name) isn't set")) }
 
-    private func inside(_ path: String) -> URL { URL(fileURLWithPath: settings["DATA"] ?? "").appendingPathComponent(path) }
+    /// The app's own folder. iOS can give it another one when the app is installed again.
+    private var home: URL {
+        let known = URL(fileURLWithPath: settings["DATA"] ?? "")
+        let all = (try? FileManager.default.contentsOfDirectory(at: known.deletingLastPathComponent(), includingPropertiesForKeys: nil)) ?? []
+        return all.first {
+            let about = NSDictionary(contentsOf: $0.appendingPathComponent(".com.apple.mobile_container_manager.metadata.plist"))
+            return about?["MCMMetadataIdentifier"] as? String == "app.electromagnet"
+        } ?? known
+    }
+
+    private func inside(_ path: String) -> URL { home.appendingPathComponent(path) }
 
     private func exists(_ path: String) -> Bool { FileManager.default.fileExists(atPath: inside(path).path) }
 

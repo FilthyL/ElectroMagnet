@@ -84,6 +84,15 @@ jobs:
         run: |
           rustup toolchain install 1.97.0 --profile minimal --component clippy
           rustup default 1.97.0
+      # Saves time. Not used for the app that is released.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ios/.engine/build-simulator
+            ios/.engine/build-test
+          key: simulator-engine-${{ hashFiles('engine/**', 'public/**', 'ios/prepare.sh') }}
+          restore-keys: simulator-engine-
       - name: Check the engine's iPhone part
         working-directory: engine
         run: |
