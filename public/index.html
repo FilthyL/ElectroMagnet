@@ -6,7 +6,7 @@
   <title>ElectroMagnet</title>
   <meta name="description" content="A torrent client for your phone.">
   <meta name="theme-color" content="#f7f7f5" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#111110" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
   <meta name="color-scheme" content="light dark">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
@@ -16,6 +16,7 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <script src="/look.js"></script>
   <link rel="stylesheet" href="/styles.css">
   <script src="/app.js" defer></script>
 </head>
@@ -354,6 +355,12 @@
       <label class="line pick"><span>Stop after</span>
         <select id="seed-time"><option value="-1">Never</option><option value="60">An hour</option><option value="1440">A day</option><option value="10080">A week</option></select><span data-icon="chevron"></span></label>
     </div>
+
+    <h3 class="group-title">Look</h3>
+    <div class="group">
+      <label class="line switch"><span>Grey dark mode</span><input id="grey" type="checkbox" role="switch"></label>
+    </div>
+    <p id="grey-note" class="soft fine">For when your phone is in dark mode. It is black otherwise.</p>
 
     <h3 class="group-title">Connection</h3>
     <div class="group">

@@ -2,4 +2,5 @@
 <resources>
     <color name="ink">#1C1B19</color>
     <color name="canvas">#F7F7F5</color>
+    <color name="canvas_grey">#F7F7F5</color>
 </resources>

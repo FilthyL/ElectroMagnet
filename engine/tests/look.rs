@@ -4,6 +4,7 @@
 const CSS: &str = include_str!("../../public/styles.css");
 const HTML: &str = include_str!("../../public/index.html");
 const JS: &str = include_str!("../../public/app.js");
+const LOOK: &str = include_str!("../../public/look.js");
 
 type Colour = [f64; 4];
 
@@ -39,16 +40,31 @@ fn colours(text: &str) -> Vec<Colour> {
     found
 }
 
-/// What the page uses in light or dark mode.
-fn value(dark: bool, name: &str) -> &'static str {
-    let start = |from: usize| CSS[from..].find(":root {").unwrap() + from;
-    let light = start(0);
-    let night = start(light + 1);
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Look {
+    Light,
+    Black,
+    Grey,
+}
+use Look::{Black, Grey, Light};
+
+/// What the page uses in this look. Grey takes what it doesn't say from black, and black from light.
+fn value(look: Look, name: &str) -> &'static str {
+    let light = CSS.find(":root {").unwrap();
+    let black = CSS[light + 1..].find(":root {").unwrap() + light + 1;
+    let grey = CSS.find(":root.grey {").unwrap();
     let find = |from: usize| {
         let block = &CSS[from..from + CSS[from..].find('}').unwrap()];
         block.split_once(&format!(" {name}: ")).map(|(_, rest)| rest.split(';').next().unwrap())
     };
-    dark.then(|| find(night)).flatten().or_else(|| find(light)).unwrap_or_else(|| panic!("no {name}"))
+    let places: &[usize] = match look {
+        Light => &[light],
+        Black => &[black, light],
+        Grey => &[grey, black, light],
+    };
+    let found = places.iter().find_map(|at| find(*at)).unwrap_or_else(|| panic!("no {name}"));
+    // One value can stand for another: "var(--fill)".
+    found.strip_prefix("var(").map_or(found, |other| value(look, other.trim_end_matches(')')))
 }
 
 fn over(top: Colour, below: Colour) -> Colour {
@@ -72,12 +88,12 @@ fn contrast(a: Colour, b: Colour) -> f64 {
 #[test]
 fn text_is_readable_everywhere() {
     let mut low = Vec::new();
-    for dark in [false, true] {
-        let get = |name: &str| colour(value(dark, name));
+    for look in [Light, Black, Grey] {
+        let get = |name: &str| colour(value(look, name));
         let mut check = |what: &str, text: Colour, behind: Colour, least: f64| {
             let c = contrast(text, behind);
             if c < least {
-                low.push(format!("{what} ({}): {c:.2}", if dark { "dark" } else { "light" }));
+                low.push(format!("{what} ({look:?}): {c:.2}"));
             }
         };
         for ground in ["--bg", "--sheet", "--fill"] {
@@ -90,15 +106,24 @@ fn text_is_readable_everywhere() {
         check("a message", get("--on-toast"), get("--toast"), 4.5);
         check("progress", get("--live"), get("--track"), 3.0);
         check("a switch that is on", get("--on-button"), get("--live"), 3.0);
-        check("a switch that is off", get("--knob"), get("--track"), if dark { 3.0 } else { 1.0 });
+        check("a switch that is off", get("--knob"), get("--track"), if look == Light { 1.0 } else { 3.0 });
         check("the block that adds", get("--on-button"), get("--facet"), 4.5);
         check("a sheet", get("--float-soft"), get("--float"), 4.5);
 
-        for bar in colours(value(dark, "--bar")) {
+        for bar in colours(value(look, "--bar")) {
             check("the bar", get("--ink"), bar, 4.5);
         }
+        for group in colours(value(look, "--group")) {
+            for text in ["--ink", "--soft", "--danger"] {
+                check(&format!("{text} in a group"), get(text), group, 4.5);
+            }
+        }
+        for button in colours(value(look, "--secondary")) {
+            check("a quiet button", get("--ink"), button, 4.5);
+            check("a button that deletes", get("--danger"), button, 4.5);
+        }
         let veil = { let ink = get("--ink"); [ink[0], ink[1], ink[2], 0.07] };
-        for glass in colours(value(dark, "--float-glass")) {
+        for glass in colours(value(look, "--float-glass")) {
             assert!(glass[3] >= 1.0, "sheets are solid");
             let ground = glass;
             for text in ["--ink", "--float-soft", "--float-danger"] {
@@ -114,19 +139,28 @@ fn text_is_readable_everywhere() {
 #[test]
 fn the_ground_is_the_same_everywhere() {
     // In the page, in the browser's bar and on Android's first screen.
-    let (ground, ink) = (value(true, "--bg"), value(true, "--ink"));
-    assert!(HTML.contains(&format!("content=\"{ground}\" media=\"(prefers-color-scheme: dark)\"")));
-    assert!(HTML.contains(&format!("content=\"{}\" media=\"(prefers-color-scheme: light)\"", value(false, "--bg"))));
+    let grounds = [value(Light, "--bg"), value(Black, "--bg"), value(Grey, "--bg")];
+    assert_eq!(grounds[1], "#000000", "pure black, so that the screen can switch itself off there");
+    assert!(HTML.contains(&format!("content=\"{}\" media=\"(prefers-color-scheme: light)\"", grounds[0])));
+    assert!(HTML.contains(&format!("content=\"{}\" media=\"(prefers-color-scheme: dark)\"", grounds[1])));
+    assert!(LOOK.contains(&format!("on ? '{}' : black", grounds[2])));
     let night = include_str!("../../android/app/src/main/res/values-night/colors.xml").to_lowercase();
-    assert!(night.contains(&format!("\"canvas\">{ground}<")) && night.contains(&format!("\"ink\">{ink}<")), "{night}");
     let day = include_str!("../../android/app/src/main/res/values/colors.xml").to_lowercase();
-    assert!(day.contains(&format!("\"canvas\">{}<", value(false, "--bg"))) && day.contains(&format!("\"ink\">{}<", value(false, "--ink"))), "{day}");
+    for (file, name, wanted) in [
+        (&day, "canvas", grounds[0]), (&day, "canvas_grey", grounds[0]), (&day, "ink", value(Light, "--ink")),
+        (&night, "canvas", grounds[1]), (&night, "canvas_grey", grounds[2]), (&night, "ink", value(Black, "--ink")),
+    ] {
+        assert!(file.contains(&format!("\"{name}\">{wanted}<")), "{name} should be {wanted}: {file}");
+    }
+    // Before the stylesheet and without waiting, so there is no black flash before the grey.
+    let (first, then) = (HTML.find("<script src=\"/look.js\"></script>").unwrap(), HTML.find("rel=\"stylesheet\"").unwrap());
+    assert!(first < then);
 }
 
 #[test]
 fn nothing_blurs() {
     // Emulated phones with Android 13, 14 and 15 closed when something blurred what is behind it.
-    for text in [CSS, HTML, JS] {
+    for text in [CSS, HTML, JS, LOOK] {
         for heavy in ["backdrop-filter", "backdropFilter", "filter: ", "<filter", "feGaussianBlur", "clip-path: path"] {
             assert!(!text.contains(heavy), "{heavy}");
         }
@@ -135,7 +169,7 @@ fn nothing_blurs() {
 
 #[test]
 fn there_is_no_pink_or_violet_and_no_orange() {
-    for (place, text) in [("styles.css", CSS), ("index.html", HTML), ("app.js", JS), ("icon.svg", include_str!("../../public/icons/icon.svg")), ("manifest", include_str!("../../public/manifest.webmanifest")),
+    for (place, text) in [("styles.css", CSS), ("index.html", HTML), ("app.js", JS), ("look.js", LOOK), ("icon.svg", include_str!("../../public/icons/icon.svg")), ("manifest", include_str!("../../public/manifest.webmanifest")),
         ("Android", include_str!("../../android/app/src/main/res/values/colors.xml")), ("Android at night", include_str!("../../android/app/src/main/res/values-night/colors.xml")),
         ("the icon", include_str!("../../android/app/src/main/res/drawable/ic_launcher_background.xml"))] {
         for c in colours(text) {
@@ -186,19 +220,19 @@ fn older_web_viewers_understand_the_page() {
     assert!(CSS.contains("@supports not (aspect-ratio: 1)"));
     assert!(CSS.contains("prefers-reduced-motion") && CSS.contains("prefers-reduced-transparency"));
     for new in ["?.", "??", ".at(", "replaceAll(", "structuredClone", "Object.hasOwn"] {
-        assert!(!JS.contains(new), "app.js uses {new}");
+        assert!(!JS.contains(new) && !LOOK.contains(new), "a script uses {new}");
     }
 }
 
 #[test]
 fn text_from_torrents_can_only_be_text() {
     for way in ["innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function", "DOMParser"] {
-        assert!(!JS.contains(way), "app.js uses {way}");
+        assert!(!JS.contains(way) && !LOOK.contains(way), "a script uses {way}");
     }
     for way in [" style=", " onclick=", "javascript:", "<style", "https://", "http://"] {
         assert!(!HTML.contains(way), "index.html has {way}");
     }
-    assert_eq!(HTML.matches("<script").count(), 1);
+    assert_eq!(HTML.matches("<script").count(), HTML.matches("<script src=\"/").count(), "every script is a file of ours");
 }
 
 #[test]

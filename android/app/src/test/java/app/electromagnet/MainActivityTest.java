@@ -238,6 +238,25 @@ public class MainActivityTest {
     }
 
     @Test
+    @Config(qualifiers = "night")
+    public void theStripsFollowTheGreyDarkMode() throws Exception {
+        MainActivity a = openReady(new Intent(Intent.ACTION_MAIN));
+        WebView web = a.findViewById(R.id.web);
+        assertEquals(0xFF000000, behindThePage(a));
+        assertTrue(shadowOf(web).getWebViewClient().shouldOverrideUrlLoading(web, request("electromagnet-look:grey")));
+        assertEquals(0xFF252628, behindThePage(a));
+        shadowOf(web).getWebViewClient().shouldOverrideUrlLoading(web, request("electromagnet-look:pink"));
+        assertEquals("only what is known", 0xFF252628, behindThePage(a));
+        assertEquals("also after opening it again", 0xFF252628, behindThePage(openReady(new Intent(Intent.ACTION_MAIN))));
+        shadowOf(web).getWebViewClient().shouldOverrideUrlLoading(web, request("electromagnet-look:black"));
+        assertEquals(0xFF000000, behindThePage(a));
+    }
+
+    private static int behindThePage(MainActivity a) {
+        return ((android.graphics.drawable.ColorDrawable) a.findViewById(R.id.root).getBackground()).getColor();
+    }
+
+    @Test
     public void theVpnSettingsCanBeOpened() throws Exception {
         MainActivity a = openReady(new Intent(Intent.ACTION_MAIN));
         while (shadowOf(a).getNextStartedActivity() != null) { /* such as the question about notifications */ }

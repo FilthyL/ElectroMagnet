@@ -14,6 +14,7 @@ import http.cookiejar
 import json
 import os
 import re
+import struct
 import subprocess
 import sys
 import time
@@ -154,6 +155,20 @@ def picture(name):
     shown = subprocess.run([ADB, 'exec-out', 'screencap', '-p'], capture_output=True, timeout=60 * SLOW).stdout
     with open(f'{name}.png', 'wb') as file:
         file.write(shown)
+
+
+def colours(*places):
+    """The colours of the screen at these places, given as parts of its width and height."""
+    raw = subprocess.run([ADB, 'exec-out', 'screencap'], capture_output=True, timeout=60 * SLOW).stdout
+    width, height = struct.unpack('<II', raw[:8])
+    start = len(raw) - width * height * 4
+    at = [start + (int(y * (height - 1)) * width + int(x * (width - 1))) * 4 for x, y in places]
+    return ['#%02x%02x%02x' % tuple(raw[i:i + 3]) for i in at]
+
+
+def ground():
+    """Behind the status bar, in the page, and behind the navigation bar."""
+    return colours((.5, .004), (.012, .5), (.05, .997))
 
 
 def find_id(name):
@@ -489,6 +504,30 @@ def main():
     wait('it is gone', lambda: not api('torrents')['torrents'], 20)
     wait('the files are gone', lambda: not shell(f'find {folder} -type f', ok=False), 20)
     passed('remove and delete files')
+
+    # Black in the dark, or grey. The strips behind the bars of the phone follow the page.
+    shell('cmd uimode night yes')
+    wait('the dark mode is black', lambda: ground() == ['#000000'] * 3, 60)
+    picture('black')
+
+    def grey_switch():
+        tap('Settings')
+        scroll_to('Grey dark mode')
+        tap('Grey dark mode')
+        time.sleep(1)
+        shell('input keyevent BACK')
+
+    grey_switch()
+    wait('and grey with the switch', lambda: ground() == ['#252628'] * 3, 60)
+    picture('grey')
+    shell(f'am force-stop {APP}; am start -W -n {APP}/.MainActivity')
+    wait('the engine is back', engine, 90)
+    wait('it stays grey', lambda: ground() == ['#252628'] * 3, 60)
+    grey_switch()
+    wait('and black again', lambda: ground() == ['#000000'] * 3, 60)
+    shell('cmd uimode night no')
+    wait('the light mode is as before', lambda: ground() == ['#f7f7f5'] * 3, 60)
+    passed('black or grey in the dark, up to the edges of the screen')
 
     # A folder of your own, chosen with the phone's picker.
     shell('mkdir -p /sdcard/Download/Films')

@@ -1630,6 +1630,15 @@
   try { setChooseFirst(localStorage.getItem('chooseFirst') === '1') } catch {}
   $('#choose-first').addEventListener('change', e => setChooseFirst(e.target.checked))
 
+  // Black or grey in the dark: remembered by this phone. look.js shows it at the next start.
+  $('#grey').checked = document.documentElement.classList.contains('grey')
+  $('#grey').addEventListener('change', e => {
+    const on = e.target.checked
+    window.showGrey(on)
+    try { localStorage.setItem('grey', on ? '1' : '') } catch {}
+    if (onPhone) location.href = `electromagnet-look:${on ? 'grey' : 'black'}` // the strips around the page follow
+  })
+
   // Said by the app after a folder was picked.
   window.addEventListener('electromagnet:folder', async () => {
     try {
