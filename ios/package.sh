@@ -18,7 +18,7 @@ program=build/Payload/ElectroMagnet.app/ElectroMagnet
 [ "$(lipo -archs "$program")" = arm64 ]
 # The licences are inside, and nothing that is only for testing.
 grep -qa 'librqbit 9' "$program"
-for word in TEST_PEER TEST_LOSE_CONNECTIONS electromagnet_lose_connections notes.log; do
+for word in TEST_PEER lose-connections electromagnet_lose_connections notes.log; do
   if grep -qa "$word" "$program"; then echo "$word must not be in the released app" >&2; exit 1; fi
 done
 (cd build && zip -qry -9 "$out" Payload)

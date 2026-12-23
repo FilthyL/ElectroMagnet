@@ -1,5 +1,4 @@
 import UIKit
-import UserNotifications
 
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {
@@ -12,12 +11,12 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         window.makeKeyAndVisible()
         self.window = window
         #if TESTING
-        // Loses its connections after this many seconds, the way iOS takes them away.
-        if let seconds = ProcessInfo.processInfo.environment["TEST_LOSE_CONNECTIONS"].flatMap(Double.init) {
-            DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
-                electromagnet_lose_connections()
-                Log.note("the connections are gone")
-            }
+        // Loses its connections when a test leaves this file, the way iOS takes them away.
+        let sign = URL.libraryDirectory.appendingPathComponent("lose-connections")
+        Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
+            guard (try? FileManager.default.removeItem(at: sign)) != nil else { return }
+            electromagnet_lose_connections()
+            Log.note("the connections are gone")
         }
         #endif
         return true

@@ -53,8 +53,13 @@ try() {
     -only-testing:"Tests/AppTests/$1" > "$log" 2>&1 && grep -q "$1.*passed" "$log"; then
     echo "Passed: $1"
     cat "$results/notes.txt" 2> /dev/null || true
+  elif grep -q 'test runner failed to initialize' "$log" && [ "${2:-1}" -lt 4 ]; then
+    # The simulator wasn't ready, so the test never began.
+    echo "Not started: $1"
+    try "$1" "$((${2:-1} + 1))"
   else
     echo "Failed: $1"
+    grep -aiE 'crash|restarting after|exited|fatal error' "$log" | head -5 || true
     grep -E 'error:|    t = ' "$log" | tail -40 || tail -40 "$log"
     cat "$results/notes.txt" 2> /dev/null || true
     return 1

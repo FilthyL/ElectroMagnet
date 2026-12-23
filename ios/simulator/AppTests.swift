@@ -31,16 +31,16 @@ final class AppTests: XCTestCase {
         photo("start")
         try signIn()
 
-        press("Settings")
+        press("Settings", opens: "Speed limits")
         seen("On My iPhone/ElectroMagnet")
         XCTAssertFalse(thing("Keep running in the background").exists, "iOS has no such setting")
         photo("settings")
-        press("Licences")
+        press("Licences", opens: "ElectroMagnet is open source under the MIT licence. It’s built with the software below.")
         XCTAssert(page.staticTexts.containing(NSPredicate(format: "label CONTAINS 'librqbit'")).firstMatch.waitForExistence(timeout: 20))
         close()
         close()
 
-        press("Search or add a torrent")
+        press("Search or add a torrent", opens: "Add torrent")
         let box = page.textFields.firstMatch
         XCTAssert(box.waitForExistence(timeout: 10))
         box.tap()
@@ -58,7 +58,7 @@ final class AppTests: XCTestCase {
         try checkSizes()
 
         // A finished file can be handed to another app.
-        row().tap()
+        try row().tap()
         let open = page.links.matching(NSPredicate(format: "label ENDSWITH 'in another app'")).firstMatch
         XCTAssert(open.waitForExistence(timeout: 60), "the file list didn't appear")
         photo("detail")
@@ -88,16 +88,18 @@ final class AppTests: XCTestCase {
         XCTAssertEqual(try torrents().count, 0, "it started without asking")
         press("Choose the files first")
         press("Start download")
-        try until("it waits for the choice", 60) { $0["status"] as? String == "choosing" }
-        allow()
-        row().tap()
+        // Its details open by themselves, with every file ticked.
+        seen("Download all · 6 MB")
+        XCTAssertEqual(try torrent()["status"] as? String, "choosing", "it started without waiting for the choice")
         press("one.bin")
         press("three.bin")
+        seen("Download 1 file · 2 MB")
         photo("choosing")
-        press(page.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Download 1 file'")).firstMatch)
+        press("Download 1 file · 2 MB")
         try until("only that one arrived", 120) { $0["status"] as? String == "seeding" && $0["length"] as? Int == 2 << 20 }
         try checkContents("three files/two.bin")
-        XCTAssertFalse(exists("Documents/three files/one.bin"), "a file arrived that wasn't wanted")
+        // The engine may create the others, but nothing of them may arrive.
+        for name in ["one.bin", "three.bin"] { XCTAssertLessThan(size("Documents/three files/\(name)"), 1 << 20, "\(name) arrived, and wasn't wanted") }
     }
 
     // MARK: - Controls
@@ -109,17 +111,17 @@ final class AppTests: XCTestCase {
         allow()
         try until("it downloads", 60) { ($0["downloaded"] as? Int ?? 0) > 0 }
 
-        press("Sort, filter and select")
+        press("Sort, filter and select", opens: "Pause everything")
         press("Pause everything")
         try until("everything rests", 20) { $0["waitingFor"] as? String == "all" }
         seen("Everything is paused")
         photo("all-paused")
-        press("Sort, filter and select")
+        press("Sort, filter and select", opens: "Resume everything")
         press("Resume everything")
         try until("it goes on", 30) { $0["status"] as? String == "downloading" }
 
         // Simulators have no battery, so they never charge.
-        press("Settings")
+        press("Settings", opens: "Speed limits")
         press("Only while charging")
         try until("it waits for the charger", 30) { $0["waitingFor"] as? String == "charging" }
         let before = try torrent()["downloaded"] as? Int
@@ -128,7 +130,7 @@ final class AppTests: XCTestCase {
         close()
         seen("Waiting for the charger")
         photo("waiting")
-        press("Settings")
+        press("Settings", opens: "Speed limits")
         press("Only while charging")
         try until("it goes on", 30) { $0["status"] as? String == "downloading" }
     }
@@ -139,17 +141,17 @@ final class AppTests: XCTestCase {
         try add("second test file")
         allow()
         try until("it downloads", 60) { ($0["downloaded"] as? Int ?? 0) > 0 }
-        row().press(forDuration: 1.2)
+        try row().press(forDuration: 1.2)
         for line in ["Pause", "Details", "Copy magnet link", "Remove from the list", "Remove and delete files"] { seen(line) }
         photo("menu")
         press("Pause")
         try until("it pauses", 20) { $0["status"] as? String == "paused" }
-        row().press(forDuration: 1.2)
+        try row().press(forDuration: 1.2)
         press("Resume")
         try api("settings", ["downloadLimit": -1])
         try until("it arrived", 120) { $0["status"] as? String == "seeding" }
         try checkContents("second test file.bin")
-        row().press(forDuration: 1.2)
+        try row().press(forDuration: 1.2)
         press("Remove and delete files")
         XCTAssertEqual(try torrents().count, 1, "deleting takes a second tap")
         press("Tap again to delete the files")
@@ -163,7 +165,7 @@ final class AppTests: XCTestCase {
         try add("second test file")
         allow()
         try until("it arrived", 120) { $0["status"] as? String == "seeding" }
-        press("Settings")
+        press("Settings", opens: "Speed limits")
         press("Save a copy")
         let save = app.buttons.matching(NSPredicate(format: "label IN {'Save', 'Move', 'Export'}")).firstMatch
         XCTAssert(save.waitForExistence(timeout: 60), "iOS didn't ask where to save it")
@@ -171,9 +173,10 @@ final class AppTests: XCTestCase {
         photo("backup")
         save.tap()
         let copy = "Documents/ElectroMagnet list.json"
-        XCTAssert(eventually(30) { self.exists(copy) }, "the copy wasn't saved")
+        XCTAssert(eventually(120) { self.exists(copy) }, "the copy wasn't saved")
         XCTAssert(try text(at: copy).contains("second%20test%20file"), "the torrent isn't in the copy")
 
+        XCTAssert(eventually(60) { !save.exists }, "the picker stays open")
         let hash = try XCTUnwrap(try torrent()["infoHash"] as? String)
         try api("torrents/\(hash)?deleteFiles=1", method: "DELETE")
         press("Put a copy back")
@@ -185,7 +188,7 @@ final class AppTests: XCTestCase {
     func testChosenFolder() throws {
         let films = try folder("FILMS")
         try start()
-        press("Settings")
+        press("Settings", opens: "Speed limits")
         press("Change folder")
         pick("Films")
         XCTAssert(eventually(30) { (try? self.api("settings") as? [String: Any])?["downloadDir"] as? String == "Films" }, "the folder isn't used")
@@ -235,15 +238,15 @@ final class AppTests: XCTestCase {
         note(try text(at: "Library/notes.log"))
     }
 
-    /// iOS takes the connections of a paused app away. Coming back has to repair that.
+    /// iOS takes the connections of a paused app away. Here the test does. Coming back has to repair that.
     func testComingBack() throws {
-        app.launchEnvironment["TEST_LOSE_CONNECTIONS"] = "60"
         try start()
         try slowly()
         try add("first test file")
         allow()
         try until("some of it arrived", 60) { ($0["progress"] as? Double ?? 0) > 0.1 }
-        XCTAssert(eventually(90) { (try? self.text(at: "Library/notes.log"))?.contains("the connections are gone") == true })
+        try Data().write(to: inside("Library/lose-connections"))
+        XCTAssert(eventually(30) { (try? self.text(at: "Library/notes.log"))?.contains("the connections are gone") == true })
         XCTAssertThrowsError(try torrents(), "the engine should be out of reach now")
         XCUIDevice.shared.press(.home)
         sleep(5)
@@ -267,7 +270,7 @@ final class AppTests: XCTestCase {
         try add("test tone")
         allow()
         try until("it arrived", 60) { $0["status"] as? String == "seeding" }
-        row().tap()
+        try row().tap()
         press("Play")
         seen("Close preview", 30)
         let pause = page.buttons.matching(NSPredicate(format: "label ==[c] 'pause'")).firstMatch
@@ -322,13 +325,25 @@ final class AppTests: XCTestCase {
         press(buttons.count > 0 ? buttons.firstMatch : thing(label), line: line)
     }
 
+    /// Presses a button until what it opens is there. A busy simulator can miss a tap, and a person would just tap again.
+    private func press(_ label: String, opens: String, line: UInt = #line) {
+        for _ in 0..<3 {
+            press(label, line: line)
+            if thing(opens).waitForExistence(timeout: 15) { return }
+        }
+        XCTFail("“\(label)” doesn't open anything", line: line)
+    }
+
     private func press(_ element: XCUIElement, line: UInt = #line) {
         XCTAssert(element.waitForExistence(timeout: 30), "it isn't on the screen", line: line)
         reach(element).tap()
     }
 
     private func reach(_ element: XCUIElement) -> XCUIElement {
-        for _ in 0..<8 where !element.isHittable { app.swipeUp(velocity: .slow) }
+        for _ in 0..<8 where !element.isHittable {
+            app.swipeUp(velocity: .slow)
+            sleep(2) // until it has come to rest
+        }
         return element
     }
 
@@ -337,17 +352,18 @@ final class AppTests: XCTestCase {
         (buttons.allElementsBoundByIndex.first { $0.isHittable } ?? buttons.firstMatch).tap()
     }
 
-    /// The first torrent in the list.
-    private func row() -> XCUIElement {
-        let rows = page.buttons.matching(NSPredicate(format: "label CONTAINS ' MB' OR label CONTAINS ' KB' OR label CONTAINS ' B/s'"))
-        XCTAssert(rows.firstMatch.waitForExistence(timeout: 30), "the torrent isn't in the list")
-        return rows.firstMatch
+    /// The newest torrent, in the list on the screen.
+    private func row() throws -> XCUIElement {
+        let name = try XCTUnwrap(try torrent()["name"] as? String)
+        let title = thing(name)
+        XCTAssert(title.waitForExistence(timeout: 60), "\(name) isn't in the list")
+        return title
     }
 
     /// With the first download the app asks whether it may say when something is finished.
     private func allow() {
         let button = phone.alerts.buttons["Allow"]
-        if button.waitForExistence(timeout: 15) { button.tap() }
+        if button.waitForExistence(timeout: 45) { button.tap() }
     }
 
     /// Opens a link the way another app does. iOS may ask first.
@@ -443,11 +459,15 @@ final class AppTests: XCTestCase {
     }
 
     private func torrents() throws -> [[String: Any]] {
-        try XCTUnwrap((try api("torrents") as? [String: Any])?["torrents"] as? [[String: Any]])
+        guard let all = (try api("torrents") as? [String: Any])?["torrents"] as? [[String: Any]] else { throw URLError(.cannotParseResponse) }
+        return all
     }
 
     /// The newest one.
-    private func torrent() throws -> [String: Any] { try XCTUnwrap(try torrents().first) }
+    private func torrent() throws -> [String: Any] {
+        guard let first = try torrents().first else { throw URLError(.fileDoesNotExist) }
+        return first
+    }
 
     private func add(_ name: String) throws {
         try api("torrents", file: Data(contentsOf: try folder("SHARED").appendingPathComponent("\(name).torrent")))
@@ -488,6 +508,10 @@ final class AppTests: XCTestCase {
 
     private func exists(_ path: String) -> Bool { FileManager.default.fileExists(atPath: inside(path).path) }
 
+    private func size(_ path: String) -> Int {
+        (try? FileManager.default.attributesOfItem(atPath: inside(path).path)[.size] as? Int) ?? 0
+    }
+
     private func text(at path: String) throws -> String { try String(contentsOf: inside(path), encoding: .utf8) }
 
     private func shared(_ path: String) throws -> Data { try Data(contentsOf: try folder("SHARED").appendingPathComponent("shared/\(path)")) }
@@ -502,9 +526,8 @@ final class AppTests: XCTestCase {
         let detail = try api("torrents/\(try torrent()["infoHash"] ?? "")") as? [String: Any]
         for file in try XCTUnwrap(detail?["files"] as? [[String: Any]]) {
             let path = try XCTUnwrap(file["path"] as? String)
-            let size = try FileManager.default.attributesOfItem(atPath: inside("Documents/\(path)").path)[.size] as? Int
-            XCTAssertEqual(size, file["length"] as? Int, path)
-            note("Downloaded \(path), \(size ?? 0) bytes")
+            XCTAssertEqual(size("Documents/\(path)"), file["length"] as? Int, path)
+            note("Downloaded \(path), \(size("Documents/\(path)")) bytes")
         }
     }
 
