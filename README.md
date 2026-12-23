@@ -5,7 +5,7 @@
 
 It follows your phone's light and dark mode. Messy names like `Some.Film.1968.1080p-GRP` are shown as clean titles, and the pieces of each torrent fill an arrow as they arrive.
 
-![Screens, shown with sample torrents](docs/screens.png)
+![Screens, shown with sample torrents](docs/screens.webp)
 
 ## How it works
 
