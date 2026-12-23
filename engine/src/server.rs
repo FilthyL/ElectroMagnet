@@ -25,6 +25,7 @@ use serde_json::{Map, Value, json};
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Notify, Semaphore};
+use tokio::task::JoinSet;
 use tokio_rustls::TlsAcceptor;
 use url::Url;
 
@@ -283,10 +284,13 @@ impl App {
         matches!(tokio::time::timeout(Duration::from_secs(3), knock).await, Ok(Ok(())))
     }
 
-    /// Answers requests until the listener is dropped.
+    /// Answers requests until it is stopped. That also ends the conversations that are
+    /// still going on, so nobody keeps talking to an engine that has been replaced.
     pub async fn serve(self: Arc<Self>, listener: TcpListener, tls: Option<TlsAcceptor>) {
         let limit = Arc::new(Semaphore::new(MAX_CONNECTIONS));
+        let mut visits = JoinSet::new();
         loop {
+            while visits.try_join_next().is_some() {}
             let Ok(permit) = limit.clone().acquire_owned().await else { return };
             let (stream, from) = match listener.accept().await {
                 Ok(connection) => connection,
@@ -297,7 +301,7 @@ impl App {
             };
             let _ = stream.set_nodelay(true);
             let (app, tls) = (self.clone(), tls.clone());
-            tokio::spawn(async move {
+            visits.spawn(async move {
                 let _permit = permit;
                 let secure = tls.is_some();
                 let answer = service_fn(move |request| {

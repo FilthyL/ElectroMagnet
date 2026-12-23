@@ -70,7 +70,7 @@ failed=0
 for test in "$@"; do
   if [ "$test" = testSearchAndDownload ]; then
     # Up to three times, because archive.org isn't always quick to answer.
-    try "$test" || try "$test" || try "$test" || failed=1
+    try "$test" || { sleep 60; try "$test"; } || { sleep 120; try "$test"; } || failed=1
   else
     try "$test" || failed=1
   fi

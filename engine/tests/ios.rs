@@ -13,6 +13,7 @@ use std::time::Duration;
 use common::{HASH, demo, request, someone};
 use electromagnet::ios::*;
 use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 static CARD: OnceLock<PathBuf> = OnceLock::new();
 
@@ -102,10 +103,15 @@ async fn an_iphone_can_run_it() {
     page.until(|t| t["status"] == "downloading").await;
 
     // The connections are taken away: it starts anew, with another key, and carries on.
+    // A conversation that is still open must not go on with the engine that is replaced.
+    let mut open = tokio::net::TcpStream::connect(page.at).await.unwrap();
+    open.write_all(b"GET /api/session HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").await.unwrap();
+    assert!(open.read(&mut [0; 4096]).await.unwrap() > 0);
     electromagnet_lose_connections();
     tokio::time::sleep(Duration::from_millis(200)).await;
     let again = call(|| answer(electromagnet_check())).await;
     assert_ne!(again["key"], ready["key"]);
+    assert!(!matches!(open.read(&mut [0; 4096]).await, Ok(1..)), "the old conversation has ended");
     let stale = request(page.at, "GET", "/api/torrents", &[("Cookie", &page.cookie)], b"").await;
     assert_eq!(stale.status, 401, "what was used before no longer works");
     let page = Page::open(&again).await;

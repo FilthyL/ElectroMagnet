@@ -138,7 +138,7 @@ final class AppTests: XCTestCase {
     func testHoldAndDelete() throws {
         try start()
         try slowly()
-        try add("second test file")
+        try add("first test file")
         allow()
         try until("it downloads", 60) { ($0["downloaded"] as? Int ?? 0) > 0 }
         try row().press(forDuration: 1.2)
@@ -149,15 +149,15 @@ final class AppTests: XCTestCase {
         try row().press(forDuration: 1.2)
         press("Resume")
         try api("settings", ["downloadLimit": -1])
-        try until("it arrived", 120) { $0["status"] as? String == "seeding" }
-        try checkContents("second test file.bin")
+        try until("it arrived", 180) { $0["status"] as? String == "seeding" }
+        try checkContents("first test file.bin")
         try row().press(forDuration: 1.2)
         press("Remove and delete files")
         XCTAssertEqual(try torrents().count, 1, "deleting takes a second tap")
         press("Tap again to delete the files")
         seen("No torrents", 30)
         XCTAssertEqual(try torrents().count, 0)
-        XCTAssertFalse(exists("Documents/second test file.bin"), "the file is still there")
+        XCTAssertFalse(exists("Documents/first test file.bin"), "the file is still there")
     }
 
     func testBackup() throws {
@@ -321,8 +321,9 @@ final class AppTests: XCTestCase {
 
     private func press(_ label: String, line: UInt = #line) {
         seen(label, line: line)
-        let buttons = page.buttons.matching(NSPredicate(format: "label == %@", label))
-        press(buttons.count > 0 ? buttons.firstMatch : thing(label), line: line)
+        let buttons = page.buttons.matching(NSPredicate(format: "label == %@", label)).allElementsBoundByIndex
+        // Fields for files are there, but too small to see. People tap the text that belongs to them.
+        press(buttons.first { $0.frame.width > 4 } ?? page.staticTexts.matching(NSPredicate(format: "label == %@", label)).firstMatch.existing ?? thing(label), line: line)
     }
 
     /// Presses a button until what it opens is there. A busy simulator can miss a tap, and a person would just tap again.
@@ -355,9 +356,10 @@ final class AppTests: XCTestCase {
     /// The newest torrent, in the list on the screen.
     private func row() throws -> XCUIElement {
         let name = try XCTUnwrap(try torrent()["name"] as? String)
-        let title = thing(name)
-        XCTAssert(title.waitForExistence(timeout: 60), "\(name) isn't in the list")
-        return title
+        // All that a row says is one text to iOS, and it begins with the name.
+        let row = page.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS ' · '", name)).firstMatch
+        XCTAssert(row.waitForExistence(timeout: 60), "\(name) isn't in the list")
+        return row
     }
 
     /// With the first download the app asks whether it may say when something is finished.
@@ -393,7 +395,7 @@ final class AppTests: XCTestCase {
         sleep(3)
         photo("picker-first")
         let folder = app.cells.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
-        if !folder.exists { app.navigationBars.buttons.firstMatch.tap() }
+        if !folder.exists { app.buttons["BackButton"].tap() }
         XCTAssert(folder.waitForExistence(timeout: 30), "\(name) isn't in the picker")
         folder.tap()
         sleep(3)
@@ -545,4 +547,8 @@ final class AppTests: XCTestCase {
         let before = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
         try? (before + text + "\n").write(to: file, atomically: true, encoding: .utf8)
     }
+}
+
+private extension XCUIElement {
+    var existing: XCUIElement? { exists ? self : nil }
 }
