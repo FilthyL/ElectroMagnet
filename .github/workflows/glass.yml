@@ -1,4 +1,4 @@
-# Temporary: finds out how much glass an emulated phone can draw.
+# Temporary, second try: finds out how much glass an emulated phone can draw.
 name: Glass
 on:
   push:
