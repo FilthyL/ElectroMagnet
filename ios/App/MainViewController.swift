@@ -175,7 +175,7 @@ final class MainViewController: UIViewController {
     /// of the list and .torrent files can be saved this way.
     private func save(_ what: String) {
         let parts = what.split(separator: "\n", maxSplits: 1)
-        guard parts.count == 2, let port, parts[0].wholeMatch(of: /backup|torrents\/[0-9a-f]{40}\/torrent/) != nil else { return }
+        guard parts.count == 2, let port, parts[0].wholeMatch(of: #/backup|torrents/[0-9a-f]{40}/torrent/#) != nil else { return }
         let name = parts[1].map { "/:\\".contains($0) || $0.isNewline ? "_" : String($0) }.joined().suffix(120)
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         saved = folder.appendingPathComponent(name.hasPrefix(".") ? "_\(name)" : String(name))
