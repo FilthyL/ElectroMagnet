@@ -123,6 +123,11 @@ def screen():
         found = shell('cat /data/local/tmp/ui.xml', ok=False)
         # The emulated phone's own system sometimes freezes for a moment.
         wait_button = re.search(r'resource-id="android:id/aerr_wait"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', found)
+        if f'{APP}:id/web' in found and 'class="android.widget.Button"' not in found:
+            # The page is there, but the screen reader sees nothing yet. Coming back to the app helps.
+            shell(f'input keyevent HOME; sleep 1; am start -W -n {APP}/.MainActivity')
+            time.sleep(3)
+            continue
         if not wait_button or APP in found:
             return found
         left, top, right, bottom = map(int, wait_button.groups())
@@ -133,10 +138,10 @@ def screen():
 
 def find(text):
     """The middle of whatever shows this text."""
-    match = re.search(rf'(?:text|content-desc)="{text}"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', screen())
-    if match:
+    for match in re.finditer(rf'(?:text|content-desc)="{text}"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', screen()):
         left, top, right, bottom = map(int, match.groups())
-        return (left + right) // 2, (top + bottom) // 2
+        if right - left > 4 and bottom - top > 4:  # what is scrolled away has no size
+            return (left + right) // 2, (top + bottom) // 2
 
 
 def find_id(name):
@@ -268,9 +273,10 @@ def main():
     wait('it stops without Wi-Fi', lambda: state()['status'] == 'waiting' and state()['waitingFor'] == 'wifi', 40)
     assert in_foreground(), 'it must stay ready to go on'
     assert 'electromagnet:download' not in shell('dumpsys power | grep -A20 "Wake Locks"', ok=False), 'the phone may sleep'
-    before = state()['downloaded']
+    time.sleep(3)
+    before = api('settings')['totalDown']
     time.sleep(8)
-    assert state()['downloaded'] == before, 'nothing may arrive over mobile data'
+    assert api('settings')['totalDown'] == before, 'nothing may arrive over mobile data'
     shell('svc wifi enable')
     wait('it goes on with Wi-Fi', lambda: state()['status'] == 'downloading', 90)
     api('settings', {'wifiOnly': False, 'batterySaver': True})
@@ -379,7 +385,7 @@ def main():
     wait('the picker opens', lambda: find('Films'))
     time.sleep(3 * SLOW)
 
-    tries = []
+    tries, chosen = [], ['Films']
 
     def inside():
         # The folder is open once nothing is listed in it.
@@ -390,9 +396,15 @@ def main():
         shell(f'input swipe {width // 2} {height * 6 // 10} {width // 2} {height * 3 // 10} 400')
         time.sleep(2)
         tries.append(1)
-        if len(tries) == 3 and find('List view'):
-            tap('List view')
-            time.sleep(2)
+        if len(tries) == 3 and find('(?i:create new folder)'):
+            # Android 11's picker doesn't react to a machine's taps on folders, but it can make one.
+            tap('(?i:create new folder)')
+            time.sleep(3)
+            shell('input text Series')
+            tap('(?i:ok)')
+            time.sleep(4)
+            chosen[0] = 'Series'
+            return find('(?i:no items)')
         there = find('Films')
         print('    Films at', there, 'of', (width, height))
         if there:
@@ -405,14 +417,14 @@ def main():
     x, y = wait('the button to use it', lambda: find(use) or find_id('android:id/button1'), 30)
     shell(f'input tap {x} {y}')
     tap('(?i:allow)')
-    wait('the folder is used', lambda: api('settings')['downloadDir'] == 'Download/Films', 30)
+    wait('the folder is used', lambda: api('settings')['downloadDir'] == f'Download/{chosen[0]}', 30)
     again()
     wait('it finishes there', lambda: state()['status'] == 'seeding', 400)
-    check_files(api(f'torrents/{state()["infoHash"]}'), '/sdcard/Download/Films')
+    check_files(api(f'torrents/{state()["infoHash"]}'), f'/sdcard/Download/{chosen[0]}')
     passed('downloads go to a chosen folder')
     api('torrents/' + state()['infoHash'] + '?deleteFiles=1', method='DELETE')
-    wait('those files are gone too', lambda: not shell('find /sdcard/Download/Films -type f', ok=False), 20)
-    assert shell('ls -d /sdcard/Download/Films'), 'the chosen folder itself stays'
+    wait('those files are gone too', lambda: not shell(f'find /sdcard/Download/{chosen[0]} -type f', ok=False), 20)
+    assert shell(f'ls -d /sdcard/Download/{chosen[0]}'), 'the chosen folder itself stays'
     passed('and are deleted from it')
 
     # Installed anew: files of the earlier installation are still there, but can't be touched.
