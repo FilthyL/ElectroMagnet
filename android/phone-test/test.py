@@ -35,6 +35,14 @@ def adb(*args, ok=True, time_limit=120):
 
 
 def shell(command, **more):
+    if command.startswith('input '):
+        # A busy emulator sometimes refuses to touch the screen at all.
+        for _ in range(3):
+            done = subprocess.run([ADB, 'shell', command], capture_output=True, text=True, timeout=120 * SLOW)
+            if not done.returncode:
+                return done.stdout.strip()
+            print(f'    the phone refused: {command} {done.stderr.strip()}')
+            time.sleep(5)
     return adb('shell', command, **more)
 
 
@@ -191,7 +199,12 @@ def press(text):
             shell(f'input tap {x} {y}')
             time.sleep(2)
 
-    x, y = wait(f'"{text}" is in the notification', there, 90)
+    def still():
+        # Notifications slide to a new place when they change. A finger waits for that too.
+        place = there()
+        return place if place and place == find(text) else None
+
+    x, y = wait(f'"{text}" is in the notification', still, 90)
     shell(f'input tap {x} {y}')
 
 
@@ -370,9 +383,10 @@ def main():
     wait('the details open', lambda: find('Trackers'), 30)
     picture('details')
     tap('Trackers')
-    wait('the trackers', lambda: find('Look for more people now'), 30)
+    answers = '(?:Working|No answer yet)[^"]*'
+    wait('the trackers', lambda: find(answers), 30)
     tap('Peers')
-    wait('the peers take their place', lambda: not find('Look for more people now'), 30)
+    wait('the peers take their place', lambda: find('Trackers') and not find(answers), 30)
     passed('the details take turns')
     shell('input keyevent BACK')
     wait('Back leads to the list', lambda: not find('Trackers'), 30)

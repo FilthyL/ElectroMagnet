@@ -44,6 +44,8 @@ public class DownloadService extends Service {
     private SharedPreferences prefs;
     private boolean inForeground;
     private boolean pausedHere;
+    /** What the notification says now. Drawing the same again could swallow a tap on its button. */
+    private String shown;
     /** Torrents may have to stop the moment Wi-Fi or a VPN goes away. */
     private final ConnectivityManager.NetworkCallback onNetwork = new ConnectivityManager.NetworkCallback() {
         @Override
@@ -133,8 +135,12 @@ public class DownloadService extends Service {
             } else {
                 rest();
                 // Paused with the button of the notification: leave a way to go on.
-                if (pausedHere && status.optInt("resting") > 0) notifications.notify(ACTIVE, notification(getString(R.string.all_paused), null, RESUME).build());
-                else if (pausedHere) notifications.cancel(ACTIVE);
+                if (pausedHere && status.optInt("resting") > 0) {
+                    if (isNew(getString(R.string.all_paused), null, RESUME)) notifications.notify(ACTIVE, notification(getString(R.string.all_paused), null, RESUME).build());
+                } else if (pausedHere) {
+                    notifications.cancel(ACTIVE);
+                    shown = null;
+                }
                 pausedHere = pausedHere && status.optInt("resting") > 0;
             }
             announce(status.optJSONObject("done"));
@@ -191,7 +197,16 @@ public class DownloadService extends Service {
                 .addAction(new Notification.Action.Builder(null, label, pressed).build());
     }
 
+    private boolean isNew(String title, String text, String action) {
+        String now = title + "\n" + text + "\n" + action;
+        if (now.equals(shown)) return false;
+        shown = now;
+        return true;
+    }
+
     private void show(String title, String text, String action) {
+        boolean isNew = isNew(title, text, action);
+        if (inForeground && !isNew) return;
         Notification n = notification(title, text, action).setOngoing(true).build();
         if (inForeground) {
             notifications.notify(ACTIVE, n);
@@ -212,6 +227,7 @@ public class DownloadService extends Service {
         if (!inForeground) return;
         stopForeground(STOP_FOREGROUND_REMOVE);
         inForeground = false;
+        shown = null;
     }
 
     private void letSleep() {

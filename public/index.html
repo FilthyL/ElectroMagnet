@@ -62,15 +62,8 @@
 
     <div class="dock">
       <nav id="bar" class="bar" aria-label="ElectroMagnet">
-        <svg class="bar-back" aria-hidden="true">
-          <defs>
-            <mask id="bar-outside" maskUnits="userSpaceOnUse" x="-40" y="-40" width="800" height="200"><rect x="-40" y="-40" width="800" height="200" fill="#fff"/><path fill="#000"/></mask>
-            <filter id="bar-blur" x="-20%" y="-50%" width="140%" height="220%"><feGaussianBlur stdDeviation="9"/></filter>
-          </defs>
-          <g mask="url(#bar-outside)"><path class="bar-shadow" filter="url(#bar-blur)" transform="translate(0 7)"/></g>
-          <rect class="bar-gap" width="62" height="42" y="-4" rx="12"/>
-          <path class="bar-solid"/>
-        </svg>
+        <span class="bar-gap"></span>
+        <svg class="bar-back" aria-hidden="true"><path class="bar-solid"/><path class="bar-edge"/></svg>
         <span id="bar-glass" class="bar-glass"></span>
         <svg class="bar-front" aria-hidden="true">
           <defs>

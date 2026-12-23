@@ -590,7 +590,7 @@
   function drawBar () {
     const width = $('#bar').clientWidth
     if (!width) return
-    for (const path of $('#bar').querySelectorAll('mask path, clipPath path, .bar-shadow, .bar-solid, .bar-rim')) path.setAttribute('d', barShape(width))
+    for (const path of $('#bar').querySelectorAll('clipPath path, .bar-solid, .bar-edge, .bar-rim')) path.setAttribute('d', barShape(width))
     // The glass is larger than the bar and cut to shape: near the edge of a blur, some viewers let sharp text through.
     $('#bar-glass').style.clipPath = `path('${barShape(width, 40)}')`
   }
