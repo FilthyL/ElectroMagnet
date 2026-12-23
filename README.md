@@ -1,7 +1,7 @@
 <p align="center"><img src="public/icons/icon.svg" width="112" alt="ElectroMagnet logo"></p>
 <h1 align="center">ElectroMagnet</h1>
-<p align="center">A torrent client for Android that downloads on the phone itself. On an iPhone, it's the remote for your computer.</p>
-<p align="center"><b><a href="https://github.com/FilthyL/ElectroMagnet/releases">Download for Android</a></b></p>
+<p align="center">A torrent client for Android and iPhone that downloads on the phone itself.</p>
+<p align="center"><b><a href="https://github.com/FilthyL/ElectroMagnet/releases">Download for Android and iPhone</a></b></p>
 
 It follows your phone's light and dark mode. Messy names like `Some.Film.1968.1080p-GRP` are shown as clean titles, and each torrent has a live map of the pieces that have arrived.
 
@@ -10,7 +10,7 @@ It follows your phone's light and dark mode. Messy names like `Some.Film.1968.10
 ## How it works
 
 - **Android:** the app has the whole torrent engine inside it. Nothing else is needed.
-- **iPhone:** Apple doesn't allow torrent clients in the App Store, so the engine runs on your computer and the phone is a full-screen remote for it.
+- **iPhone:** the same app, but Apple doesn't allow torrent clients in the App Store, so you install it with a sideloading tool. Or run the engine on your computer and use the phone as a full-screen remote for it.
 
 You can search for torrents, add magnet links or `.torrent` files, set speed limits, and play or save finished files on the phone. Press and hold a torrent for its menu: play, open in another app, pause, copy the magnet link, remove.
 
@@ -38,7 +38,19 @@ Download `electromagnet.apk` from the newest [release](https://github.com/Filthy
 
 ## iPhone
 
-You need [Rust](https://rustup.rs) and a C compiler on your computer. In this folder, run:
+Download the `.ipa` file from the newest iPhone [release](https://github.com/FilthyL/ElectroMagnet/releases) and install it with a sideloading tool, such as [AltStore](https://altstore.io), [SideStore](https://sidestore.io) or [Sideloadly](https://sideloadly.io), and your own Apple ID. With a free Apple ID, the app has to be refreshed with that tool every 7 days. It needs iOS 16.4 or newer.
+
+It has everything the Android app has, with these differences:
+
+- Files are saved to **On My iPhone → ElectroMagnet** in the Files app, or to a folder you choose in Settings, as long as it isn't in iCloud Drive. They aren't part of iCloud backups.
+- **In the background**, iOS decides. Every app may go on for about half a minute after you leave it. From iOS 26 on, the app also asks iOS to let running downloads finish, with their progress on the Lock Screen and a button to stop them; iOS can end that at any time. Whatever is left carries on when you open the app again. There is no seeding in the background.
+- While something is downloading and the app is open, the screen stays on.
+- **Only over a VPN** stops everything as soon as iOS reports that the VPN is gone. iPhone apps can't be tied to a VPN the way Android apps can, so use your VPN's own kill switch as well.
+- It doesn't look for people on your own Wi-Fi, because that needs a permission from Apple.
+
+## iPhone, with your computer
+
+This way nothing has to be sideloaded, and downloads continue with the phone locked. You need [Rust](https://rustup.rs) and a C compiler on your computer. In this folder, run:
 
 ```bash
 cargo run --release --manifest-path engine/Cargo.toml
@@ -85,6 +97,7 @@ These are the protections built in. The tests in `engine/tests` cover most of th
 - **VPN only.** Torrents stop the moment the VPN is gone, and new connections are tied to it, so they can't go around it. The app still keeps in touch with the network that finds people without trackers (DHT) while torrents are stopped.
 - **Your own sources.** Only public `https` addresses are contacted, and redirects are held to the same rule. Feeds are read without an XML parser, so there are no entities or includes to abuse, and they are limited in size. The link is stored on your computer and never sent back to the phone, in case it contains a personal key.
 - **Android app.** The engine answers only inside the phone, and only to requests with a random key kept in the app's private storage. The page gets no access to the phone and can't open other addresses. Other apps can read a downloaded file only when you open it with them. Links from other apps only fill in the add screen; nothing downloads until you confirm.
+- **iPhone app.** The same rules as the Android app. When iOS has closed the engine's connections in the background, it starts again with a new key, so another app that took its place can't use the old one.
 
 **Please don't** port-forward this app to the internet. To use it away from home, use a private network such as Tailscale (`*.ts.net` names are already allowed).
 Torrenting shares your IP address with other peers; that's how the protocol works.
@@ -107,6 +120,16 @@ Then, in `android/`:
 The app is written to `android/app/build/outputs/apk/release/app-release.apk`.
 
 Without your own signing key the app is signed with that computer's debug key. That's fine for your own phone, but Android only accepts updates signed with the same key. `android/app/build.gradle` explains how to use your own.
+
+## Build the iPhone app
+
+You need a Mac with Xcode 26 or newer and [Rust](https://rustup.rs). In this folder, run:
+
+```bash
+ios/package.sh ElectroMagnet.ipa
+```
+
+`ios/prepare.sh` builds the engine, downloads [XcodeGen](https://github.com/yonaskolb/XcodeGen), checks it against a fixed checksum, and creates the Xcode project. `ios/simulator/build.sh` and `ios/simulator/run.sh` test the app in a simulator.
 
 ## Licence
 

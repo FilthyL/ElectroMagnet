@@ -1,0 +1,1 @@
+librqbit-dualstack-sockets 0.7.0 from [librqbit-dualstack-sockets](https://github.com/ikatson/librqbit-dualstack-sockets) (Apache License 2.0), with one change, marked "ElectroMagnet" in the code: it can also be built for iOS. Its tests are left out.
