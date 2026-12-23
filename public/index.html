@@ -22,7 +22,7 @@
 <body>
   <!-- Sign in -->
   <main id="login" class="login" hidden>
-    <img class="brand" src="/icons/icon.svg" alt="" width="64" height="64">
+    <img class="crystal" src="/icons/crystal.webp" alt="" width="390" height="480">
     <form id="login-form" class="login-form" autocomplete="off">
       <h1>Connect to your computer</h1>
       <p>Enter the access key from the terminal, or a pairing code from a device that’s already signed in.</p>
@@ -36,9 +36,9 @@
 
   <!-- Main app -->
   <div id="app" class="app" hidden>
+    <img id="brand" class="crystal" src="/icons/crystal.webp" alt="" width="390" height="480" hidden>
     <header id="hero" class="hero">
       <p id="hero-label" class="hero-label"></p>
-      <img id="brand" class="brand" src="/icons/icon.svg" alt="" width="64" height="64" hidden>
       <h1 class="hero-value"><span id="hero-arrow" class="hero-arrow" data-icon="waiting"></span><span id="hero-number"></span><span id="hero-unit" class="hero-unit"></span></h1>
       <p id="hero-sub" class="hero-sub"></p>
       <svg id="graph" class="graph" aria-hidden="true"><path id="graph-line" class="graph-line"/></svg>
@@ -132,6 +132,7 @@
     </form>
     <ul id="results"></ul>
     <p id="search-note" class="soft search-note" role="status">Search free films, music, books and software from the Internet Archive.</p>
+    <img id="add-crystal" class="crystal" src="/icons/crystal.webp" alt="" width="390" height="480">
   </section>
 
   <section id="sheet-sources" class="sheet sheet-tall" role="dialog" aria-modal="true" aria-labelledby="sources-title" hidden>

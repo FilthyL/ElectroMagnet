@@ -29,6 +29,7 @@ fn main() {
             Some("webmanifest") => "application/manifest+json; charset=utf-8",
             Some("svg") => "image/svg+xml",
             Some("png") => "image/png",
+            Some("webp") => "image/webp",
             Some("txt") => "text/plain; charset=utf-8",
             _ => continue,
         };

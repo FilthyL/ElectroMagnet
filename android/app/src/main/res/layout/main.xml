@@ -15,10 +15,10 @@
         <LinearLayout android:id="@+id/starting" android:layout_width="match_parent" android:layout_height="match_parent"
             android:gravity="center" android:orientation="vertical" android:padding="32dp">
 
-            <ImageView android:layout_width="88dp" android:layout_height="88dp"
-                android:importantForAccessibility="no" android:src="@drawable/magnet" />
+            <ImageView android:layout_width="wrap_content" android:layout_height="180dp" android:adjustViewBounds="true"
+                android:importantForAccessibility="no" android:src="@drawable/crystal" />
 
-            <TextView android:id="@+id/error" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="24dp"
+            <TextView android:id="@+id/error" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="32dp"
                 android:accessibilityLiveRegion="polite" android:gravity="center" android:textColor="@color/ink" android:textSize="17sp" />
         </LinearLayout>
     </FrameLayout>

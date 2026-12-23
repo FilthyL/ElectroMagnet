@@ -1,9 +1,9 @@
-<p align="center"><img src="public/icons/icon.svg" width="112" alt="ElectroMagnet logo"></p>
+<p align="center"><img src="public/icons/crystal.webp" height="150" alt="ElectroMagnet logo"></p>
 <h1 align="center">ElectroMagnet</h1>
 <p align="center">A torrent client for Android that downloads on the phone itself. On an iPhone, it's the remote for your computer.</p>
 <p align="center"><b><a href="https://github.com/FilthyL/ElectroMagnet/releases">Download for Android</a></b></p>
 
-It follows your phone's light and dark mode. Messy names like `Some.Film.1968.1080p-GRP` are shown as clean titles, and each torrent has a live map of the pieces that have arrived.
+It follows your phone's light and dark mode. Messy names like `Some.Film.1968.1080p-GRP` are shown as clean titles, and the pieces of each torrent fill an arrow as they arrive.
 
 ![Screens, shown with sample torrents](docs/screens.png)
 
@@ -16,10 +16,10 @@ You can search for torrents, add magnet links or `.torrent` files, set speed lim
 
 ## Search
 
-Tap **Search or add a torrent** and type. Results come from the [Internet Archive](https://archive.org): free films, music, books, games and software, nearly all available as torrents.
+Tap **Search** and type. Results come from the [Internet Archive](https://archive.org): free films, music, books, games and software, nearly all available as torrents.
 The engine does the searching; the page itself never contacts other sites. Archive torrents include every format of an item, so they can be large.
 
-**Add your own sources.** In the add screen, tap **Search sources** and paste a link to a site. If the site publishes a torrent RSS or Atom feed, the app finds it, and its torrents show up in your searches.
+**Add your own sources.** Tap **+**, then **Search sources**, and paste a link to a site. If the site publishes a torrent RSS or Atom feed, the app finds it, and its torrents show up in your searches.
 It searches what's in the feed, which on most sites is the newest items rather than the whole catalogue. Sites without a feed can't be added.
 
 ## Android

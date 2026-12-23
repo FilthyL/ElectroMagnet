@@ -38,14 +38,8 @@
     retry: [['s', 'M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4v4.5H15']],
     pause: [['f', 'M6 4h3.6a.9.9 0 0 1 .9.9v14.2a.9.9 0 0 1-.9.9H6a.9.9 0 0 1-.9-.9V4.9A.9.9 0 0 1 6 4zM14.4 4H18a.9.9 0 0 1 .9.9v14.2a.9.9 0 0 1-.9.9h-3.6a.9.9 0 0 1-.9-.9V4.9a.9.9 0 0 1 .9-.9z']],
     play: [['f', 'M7 4.6v14.8a1.2 1.2 0 0 0 1.8 1l12-7.4a1.2 1.2 0 0 0 0-2L8.8 3.6A1.2 1.2 0 0 0 7 4.6z']],
-    video: [['f', 'M7 4.6v14.8a1.2 1.2 0 0 0 1.8 1l12-7.4a1.2 1.2 0 0 0 0-2L8.8 3.6A1.2 1.2 0 0 0 7 4.6z']],
-    audio: [['s', 'M4 10v4M8 7v10M12 4v16M16 8v8M20 10.5v3']],
     image: [['s', 'M3.5 18.5l5.5-8 4 5.5 2.5-3 5 5.5z'], ['f', 'M17 4.5a2 2 0 1 1 0 4 2 2 0 0 1 0-4z']],
-    book: [['s', 'M12 6.5C10 5 7 4.5 3.5 4.5v13.5c3.5 0 6.5.5 8.5 2 2-1.5 5-2 8.5-2V4.5C17 4.5 14 5 12 6.5zM12 6.5V20']],
-    game: [['s', 'M7.5 7h9a5 5 0 0 1 4.9 6l-.7 3.3a2.6 2.6 0 0 1-4.6 1L14.3 15H9.7l-1.8 2.3a2.6 2.6 0 0 1-4.6-1L2.6 13a5 5 0 0 1 4.9-6zM8.5 9.5v3M7 11h3'], ['f', 'M15.5 9.9a1.1 1.1 0 1 1 0 2.2 1.1 1.1 0 0 1 0-2.2z']],
-    disc: [['s', 'M12 3.5a8.5 8.5 0 1 1 0 17 8.5 8.5 0 0 1 0-17z'], ['f', 'M12 9.7a2.3 2.3 0 1 1 0 4.6 2.3 2.3 0 0 1 0-4.6z']],
-    waiting: [['s', 'M12 4.5v15M5.5 13l6.5 6.5 6.5-6.5']],
-    other: [['s', 'M3.5 18V6.5h6l2.5 3h8.5V18a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1z']]
+    waiting: [['s', 'M12 4.5v15M5.5 13l6.5 6.5 6.5-6.5']]
   }
 
   const SVG_NS = 'http://www.w3.org/2000/svg'
@@ -274,14 +268,18 @@
     el._key = null
     return el
   }
-  function updateCover (el, t) {
-    const kind = !t.fileCount ? 'waiting' : KINDS.includes(t.kind) ? t.kind : 'other'
-    const key = `${t.infoHash}|${kind}`
+  // Without a picture of its own, a torrent shows a piece of glass for its kind.
+  const picture = src => h('img', { src, alt: '', decoding: 'async' })
+  const glassCover = kind => picture(`/covers/${KINDS.includes(kind) ? kind : 'other'}.webp`)
+  function updateCover (el, t, crystal = false) {
+    const kind = t.fileCount ? t.kind : 'other'
+    const key = `${t.infoHash}|${kind}|${t.cover}`
     if (el._key !== key) {
       el._key = key
       el._pictured = false
-      el.className = `cover c${parseInt(t.infoHash.slice(0, 6), 16) % 6}`
-      el.replaceChildren(icon(kind))
+      const pictured = t.cover !== null && t.cover !== undefined
+      el.className = crystal && !pictured ? 'cover is-crystal' : 'cover'
+      el.replaceChildren(crystal && !pictured ? picture('/icons/crystal.webp') : glassCover(kind))
     }
     if (t.cover !== null && t.cover !== undefined && !el._pictured) {
       el._pictured = true
@@ -306,8 +304,9 @@
 
   // Progress as a run of blocks, echoing the piece map on the detail screen.
   const BLOCKS = 32
+  const CUT = 2 // how far each block leans, like a cut stone
   function buildStrip () {
-    const svg = svgEl('svg', { class: 'strip', viewBox: `0 0 ${BLOCKS * 7 - 2} 9`, preserveAspectRatio: 'none', 'aria-hidden': 'true' })
+    const svg = svgEl('svg', { class: 'strip', viewBox: `0 0 ${BLOCKS * 7 - 2 + CUT} 9`, preserveAspectRatio: 'none', 'aria-hidden': 'true' })
     svg.append(svgEl('path', { class: 'strip-rest' }), svgEl('path', { class: 'strip-have' }))
     return svg
   }
@@ -315,7 +314,7 @@
     const filled = t.progress > 0 ? Math.max(1, Math.floor(t.progress * BLOCKS)) : 0
     if (svg._filled === filled) return
     svg._filled = filled
-    const blocks = (from, to) => Array.from({ length: to - from }, (_, i) => `M${(from + i) * 7} 0h5v9h-5z`).join('')
+    const blocks = (from, to) => Array.from({ length: to - from }, (_, i) => `M${(from + i) * 7 + CUT} 0h5l-${CUT} 9h-5z`).join('')
     svg.children[0].setAttribute('d', blocks(filled, BLOCKS))
     svg.children[1].setAttribute('d', blocks(0, filled))
   }
@@ -699,6 +698,7 @@
     $('#add-other').hidden = !file && text !== ''
     $('#kinds').hidden = ready
     $('#search-note').hidden = ready
+    $('#add-crystal').hidden = text !== '' || Boolean(file)
     $('#results').hidden = ready
     clearTimeout(searchTimer)
     if (!ready && text.length >= 3) searchTimer = setTimeout(search, 500)
@@ -740,8 +740,7 @@
   const compact = n => n >= 1e6 ? `${(n / 1e6).toFixed(1).replace('.0', '')}M` : n >= 1e3 ? `${Math.round(n / 1e3)}K` : String(n)
   const resultCoverUrl = r => `/api/search/cover?${new URLSearchParams({ id: r.id })}`
   function resultRow (r) {
-    const type = KINDS.includes(r.kind) ? r.kind : 'other'
-    const cover = h('div', { class: 'cover c4', 'aria-hidden': 'true' }, icon(type))
+    const cover = h('div', { class: 'cover', 'aria-hidden': 'true' }, glassCover(r.kind))
     const img = h('img', { alt: '', loading: 'lazy', decoding: 'async' })
     img.addEventListener('error', () => img.remove())
     if (!r.source) {
@@ -1024,7 +1023,7 @@
     const { title, facts: known } = parseName(d.name)
     const files = d.files || []
     const done = isReady(d)
-    updateCover(detailCover, d)
+    updateCover(detailCover, d, true) // the crystal itself, if there is no picture
     $('#detail-name').textContent = title
     $('#detail-meta').textContent = facts(...known, d.length ? bytes(d.length) : null, d.fileCount > 1 ? count(d.fileCount, 'file') : null)
 
@@ -1514,21 +1513,29 @@
     if (![...select.options].some(o => o.value === value)) select.append(new Option(label, value))
     select.value = value
   }
+  /** Fills in a field, unless someone is typing in it. */
+  function write (id, value) {
+    const field = $(`#${id}`)
+    if (field !== document.activeElement) field.value = value
+  }
   function showRules (s) {
     document.querySelectorAll('[data-rule]').forEach(box => { box.checked = s[box.dataset.rule] })
     $('#night-rules').hidden = !s.night
-    $('#night-from').value = clock(s.nightFrom)
-    $('#night-to').value = clock(s.nightTo)
-    $('#night-down').value = kilobytes(s.nightDown)
-    $('#night-up').value = kilobytes(s.nightUp)
+    write('night-from', clock(s.nightFrom))
+    write('night-to', clock(s.nightTo))
+    write('night-down', kilobytes(s.nightDown))
+    write('night-up', kilobytes(s.nightUp))
     choose($('#at-once'), String(s.atOnce))
     choose($('#seed-ratio'), String(s.seedRatio))
     choose($('#seed-time'), String(s.seedMinutes), `${s.seedMinutes} minutes`)
   }
   // Each of these is saved as soon as it is changed.
+  let rulesSaved = 0
   async function setRule (json) {
+    const run = ++rulesSaved
     const s = await act(() => api('/api/settings', { method: 'POST', json }))
-    if (s) showRules(s)
+    // An older answer doesn't know what was changed since.
+    if (s && run === rulesSaved) showRules(s)
   }
   document.querySelectorAll('[data-rule]').forEach(box => box.addEventListener('change', () => setRule({ [box.dataset.rule]: box.checked })))
   $('#at-once').addEventListener('change', e => setRule({ atOnce: Number(e.target.value) }))

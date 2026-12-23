@@ -139,6 +139,13 @@ def find(text):
         return (left + right) // 2, (top + bottom) // 2
 
 
+def picture(name):
+    """Keeps what is on the screen, to look at later."""
+    shown = subprocess.run([ADB, 'exec-out', 'screencap', '-p'], capture_output=True, timeout=60 * SLOW).stdout
+    with open(f'{name}.png', 'wb') as file:
+        file.write(shown)
+
+
 def find_id(name):
     match = re.search(rf'resource-id="{name}"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', screen())
     if match:
@@ -236,6 +243,16 @@ def main():
     listening = shell('cat /proc/net/tcp').lower()
     assert '0100007f:2253' in listening and '00000000:2253' not in listening, 'the engine must only answer inside the phone'
     passed('the engine only answers inside the phone')
+
+    # Nothing in the list yet: the first screen, and the bar at the bottom.
+    for text in ('No torrents', 'Paste a magnet link', 'Choose a .torrent file', 'Search', 'Add a torrent', 'Settings'):
+        wait(f'"{text}" is on the first screen', lambda: find(text), 60)
+    picture('first')
+    tap('Add a torrent')
+    wait('the block opens the screen to add', lambda: find('Share a file of your own'), 30)
+    shell('input keyevent BACK')
+    wait('Back closes it', lambda: find('No torrents') and not find('Share a file of your own'), 30)
+    passed('the first screen says what to do')
 
     api('settings', {'downloadLimit': LIMIT})
     if len(sys.argv) > 2:
@@ -341,8 +358,21 @@ def main():
     wait('holding it opens the menu', lambda: find('Remove and delete files'), 30)
     for line in ('Pause', 'Details', 'Copy magnet link', 'Remove from the list'):
         assert find(line), line
-    with open('menu.png', 'wb') as file:
-        file.write(subprocess.run([ADB, 'exec-out', 'screencap', '-p'], capture_output=True, timeout=60 * SLOW).stdout)
+    picture('menu')
+    # The details, with their tabs.
+    tap('Details')
+    wait('the details open', lambda: find('Trackers'), 30)
+    picture('details')
+    tap('Trackers')
+    wait('the trackers', lambda: find('Look for more people now'), 30)
+    tap('Peers')
+    wait('the peers take their place', lambda: not find('Look for more people now'), 30)
+    passed('the details take turns')
+    shell('input keyevent BACK')
+    wait('Back leads to the list', lambda: not find('Trackers'), 30)
+    time.sleep(1)
+    x, y = wait('the torrent is on the screen', lambda: find(name), 60)
+    shell(f'input swipe {x} {y} {x} {y} 900')
     tap('Pause')
     wait('pause works', lambda: state()['status'] == 'paused', 20)
     wait('the notification goes away', lambda: not in_foreground(), 20)
@@ -374,7 +404,8 @@ def main():
     shell('mkdir -p /sdcard/Download/Films')
     tap('Settings')
     scroll_to('Change folder')
-    tap('Change folder')
+    picture('settings')
+    tap('Save to[^"]*')
     # The picker takes a moment to open, and more so to open a folder.
     wait('the picker opens', lambda: find('Films'))
     time.sleep(3 * SLOW)
