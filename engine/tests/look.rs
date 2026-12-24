@@ -171,6 +171,27 @@ fn nothing_blurs() {
 }
 
 #[test]
+fn nothing_that_moves_has_a_soft_shadow() {
+    // The block that adds landed with one, and that closed emulated phones with Android 13 to 15.
+    let soft = |shadow: &str| {
+        let values: Vec<&str> = if let Some(name) = shadow.strip_prefix("var(").and_then(|v| v.strip_suffix(')')) {
+            [Light, Black, Grey].map(|look| value(look, name)).to_vec()
+        } else {
+            vec![shadow]
+        };
+        // "0 12px 30px red": the third length is how soft it is. Shadows inside don't count.
+        values.iter().flat_map(|v| v.split(", ")).filter(|one| !one.starts_with("inset")).any(|one| one.split(' ').nth(2).is_some_and(|blur| blur != "0"))
+    };
+    for rule in CSS.split('}').filter_map(|r| r.split_once('{')) {
+        let (who, what) = (rule.0.trim().lines().last().unwrap_or(""), rule.1);
+        for shadow in what.split("; ").filter_map(|v| v.trim().strip_prefix("box-shadow: ")) {
+            assert!(!soft(shadow.trim_end_matches([';', ' '])) || who == ".bar", "{who} has a soft shadow: {shadow}");
+        }
+        assert!(who != ".bar" || !(what.contains("animation") || what.contains("transition")), "the bar has to stay still");
+    }
+}
+
+#[test]
 fn there_is_no_pink_or_violet_and_no_orange() {
     for (place, text) in [("styles.css", CSS), ("index.html", HTML), ("app.js", JS), ("look.js", LOOK), ("icon.svg", include_str!("../../public/icons/icon.svg")), ("manifest", include_str!("../../public/manifest.webmanifest")),
         ("Android", include_str!("../../android/app/src/main/res/values/colors.xml")), ("Android at night", include_str!("../../android/app/src/main/res/values-night/colors.xml")),

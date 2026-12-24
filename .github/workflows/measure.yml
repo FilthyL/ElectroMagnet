@@ -1,4 +1,4 @@
-# Temporary: finds out what on the first screen brings down emulated phones.
+# Temporary, second round: finds out what on the first screen brings down emulated phones.
 name: Measure
 on:
   push:
@@ -25,11 +25,12 @@ jobs:
           f = 'public/look.js'
           s = open(f).read()
           open(f, 'w').write(s.replace("  showDark()\n", "  showDark()\n  root.classList.add('v-' + location.search.slice(3))\n", 1))
-          off = {'noimage': '.v-noimage .crystal { display: none !important; }', 'noanim': '.v-noanim * { animation: none !important; transition: none !important; }',
-                 'nosvg': '.v-nosvg .bar-lines { display: none !important; }', 'noshadow': '.v-noshadow * { box-shadow: none !important; }',
-                 'nodock': '.v-nodock .dock { display: none !important; }'}
-          off['plain'] = '\n'.join(rule.replace('.v-' + name, '.v-plain') for name, rule in off.items())
-          open('public/styles.css', 'a').write('\n' + '\n'.join(off.values()) + '\n')
+          old = '''
+          .v-old .bar > .bar-plus { box-shadow: inset 0 0 0 .5px rgb(255 255 255 / .3), 0 3px 8px rgb(0 0 0 / .28); animation: land .5s cubic-bezier(.3, 1.3, .5, 1) .15s both; }
+          .v-old .bar-under { display: none; }
+          @keyframes land { from { transform: translateY(-14px); opacity: 0; } }
+          '''
+          open('public/styles.css', 'a').write(old)
           P
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
@@ -54,8 +55,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        android: [33, 34]
-        variant: [all, noimage, noanim, nosvg, noshadow, nodock, plain]
+        android: [33, 34, 35]
+        variant: [all, old]
+        again: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -91,6 +93,6 @@ jobs:
           sudo dmesg | tail -8
           core=$(ls -t core.* 2>/dev/null | head -1)
           if [ -n "$core" ]; then
-            sudo apt-get install -y gdb > /dev/null 2>&1
+            sudo apt-get update > /dev/null 2>&1; sudo apt-get install -y gdb > /dev/null 2>&1 || true
             sudo gdb -batch -ex 'info sharedlibrary' -ex 'bt 40' "$ANDROID_HOME/emulator/qemu/linux-x86_64/qemu-system-x86_64-headless" "$core" 2>&1 | grep -v "^\[New\|^warning" | tail -90 | cut -c1-300
           fi

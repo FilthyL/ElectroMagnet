@@ -44,6 +44,7 @@ def shell(command, **more):
             done = subprocess.run([ADB, 'shell', command], capture_output=True, text=True, timeout=120 * SLOW)
             if not done.returncode:
                 return done.stdout.strip()
+            still_there(command)
             print(f'    the phone refused: {command} {done.stderr.strip()}')
             time.sleep(5)
     return adb('shell', command, **more)
@@ -59,7 +60,20 @@ def wait(what, look, seconds=60):
         if found:
             return found
         time.sleep(1)
+        still_there(what)
     fail(what)
+
+
+def still_there(what):
+    """Nothing else can be found out from a phone that is gone, so that is said at once. It is a failure."""
+    for _ in range(3):
+        try:
+            if subprocess.run([ADB, 'get-state'], capture_output=True, text=True, timeout=30 * SLOW).stdout.strip() == 'device':
+                return
+        except subprocess.TimeoutExpired:
+            pass
+        time.sleep(10)
+    raise SystemExit(f'FAILED: the phone is gone, while waiting for: {what}')
 
 
 # How a process of the app may not end: an exit code of its own, a crash (also in the engine), standing still, or not starting.
@@ -80,6 +94,7 @@ def crashes():
 
 
 def fail(what):
+    still_there(what)
     print(shell('logcat -d -t 2000 | grep -iE "electromagnet|chromium|FATAL|AndroidRuntime" | tail -40', ok=False))
     print('--- crashes in the log\n', shell('logcat -d -b crash | tail -60', ok=False))
     print('--- how the app ended before\n', shell(f'dumpsys activity exit-info {APP}', ok=False)[:6000])
@@ -210,6 +225,9 @@ def picture(name):
 def colours(*places):
     """The colours of the screen at these places, given as parts of its width and height."""
     raw = subprocess.run([ADB, 'exec-out', 'screencap'], capture_output=True, timeout=60 * SLOW).stdout
+    if len(raw) < 1000:
+        still_there('a picture of the screen')
+        raise ValueError('no picture of the screen')
     width, height = struct.unpack('<II', raw[:8])
     start = len(raw) - width * height * 4
     at = [start + (int(y * (height - 1)) * width + int(x * (width - 1))) * 4 for x, y in places]
