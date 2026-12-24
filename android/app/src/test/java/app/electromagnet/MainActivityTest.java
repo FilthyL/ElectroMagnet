@@ -10,6 +10,7 @@ import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Activity;
 import android.app.Application;
+import android.app.NotificationManager;
 import android.content.Context;
 import android.content.Intent;
 import android.net.ConnectivityManager;
@@ -43,7 +44,13 @@ import java.io.FileNotFoundException;
 import java.nio.file.Files;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = {29, 34})
@@ -238,6 +245,26 @@ public class MainActivityTest {
     }
 
     @Test
+    @Config(qualifiers = "night")
+    public void theStripsFollowTheGreyDarkMode() throws Exception {
+        MainActivity a = openReady(new Intent(Intent.ACTION_MAIN));
+        WebView web = a.findViewById(R.id.web);
+        assertEquals(0xFF000000, behindThePage(a));
+        assertTrue("the page is told", web.getSettings().getUserAgentString().endsWith(" Night ElectromagnetPhone"));
+        assertTrue(shadowOf(web).getWebViewClient().shouldOverrideUrlLoading(web, request("electromagnet-look:grey")));
+        assertEquals(0xFF252628, behindThePage(a));
+        shadowOf(web).getWebViewClient().shouldOverrideUrlLoading(web, request("electromagnet-look:pink"));
+        assertEquals("only what is known", 0xFF252628, behindThePage(a));
+        assertEquals("also after opening it again", 0xFF252628, behindThePage(openReady(new Intent(Intent.ACTION_MAIN))));
+        shadowOf(web).getWebViewClient().shouldOverrideUrlLoading(web, request("electromagnet-look:black"));
+        assertEquals(0xFF000000, behindThePage(a));
+    }
+
+    private static int behindThePage(MainActivity a) {
+        return ((android.graphics.drawable.ColorDrawable) a.findViewById(R.id.root).getBackground()).getColor();
+    }
+
+    @Test
     public void theVpnSettingsCanBeOpened() throws Exception {
         MainActivity a = openReady(new Intent(Intent.ACTION_MAIN));
         while (shadowOf(a).getNextStartedActivity() != null) { /* such as the question about notifications */ }
@@ -298,6 +325,34 @@ public class MainActivityTest {
         assertTrue("it goes on after the phone restarts", DownloadService.wasDownloading(s));
         s.onStartCommand(shadowOf(shown.actions[0].actionIntent).getSavedIntent(), 0, 1);
         assertEquals("pause true", told.get(1));
+    }
+
+    @Test
+    public void theNotificationStandsStillForAFinger() {
+        AtomicInteger speed = new AtomicInteger(100_000);
+        AtomicInteger loading = new AtomicInteger(1);
+        Engine.holder = reason -> {};
+        Engine.network = vpn -> {};
+        Engine.activity = () -> "{\"downloading\":" + loading + ",\"speed\":" + speed.addAndGet(50_000) + ",\"done\":null,\"held\":null,\"rules\":{}}";
+        DownloadService.appVisible = false;
+        DownloadService s = Robolectric.buildService(DownloadService.class).create().get();
+        NotificationManager all = s.getSystemService(NotificationManager.class);
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1));
+        Set<android.app.Notification> drawn = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (int i = 0; i < 40; i++) {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1));
+            drawn.add(all.getActiveNotifications()[0].getNotification());
+        }
+        assertTrue("another speed every two seconds, but drawn " + drawn.size() + " times", drawn.size() >= 3 && drawn.size() <= 5);
+        loading.set(2);
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2));
+        assertEquals("another title at once", s.getResources().getQuantityString(R.plurals.downloading, 2, 2),
+                all.getActiveNotifications()[0].getNotification().extras.getString(android.app.Notification.EXTRA_TITLE));
+        all.cancelAll();
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2));
+        assertEquals("and back if Android took it away", 1, all.getActiveNotifications().length);
+        assertEquals(List.of(0L, 7L, 99L, 160_000L, 1_000_000L, 14_000_000L),
+                Stream.of(0L, 7L, 99L, 162_345L, 996_000L, 14_340_000L).map(DownloadService::roughly).collect(Collectors.toList()));
     }
 
     @Test

@@ -1,39 +1,83 @@
-<p align="center"><img src="public/icons/icon.svg" width="112" alt="ElectroMagnet logo"></p>
+<p align="center"><img src="public/icons/icon-512.webp" width="128" alt="ElectroMagnet logo"></p>
 <h1 align="center">ElectroMagnet</h1>
 <p align="center">A torrent client for Android and iPhone that downloads on the phone itself.</p>
 <p align="center"><b><a href="https://github.com/FilthyL/ElectroMagnet/releases">Download for Android and iPhone</a></b></p>
 
-It follows your phone's light and dark mode. Messy names like `Some.Film.1968.1080p-GRP` are shown as clean titles, and each torrent has a live map of the pieces that have arrived.
+![The list, a torrent, search and settings](docs/screens.webp)
 
-![Screens, shown with sample torrents](docs/screens.png)
+<p align="center"><sub>All pictures show the app with sample torrents.</sub></p>
+
+## What it can do
+
+**Find and add**
+
+- Search free films, music, books, games and software from the Internet Archive
+- Add your own sources: any site that publishes a torrent feed
+- Open magnet links and `.torrent` files, from anywhere on the phone
+- Choose which files to download, before or during
+- Follow a source, so that new items with your words are added by themselves
+
+**Download fast, and steadily**
+
+- See how many seeds there are, and how many you are connected to
+- Every public torrent also asks a list of well-known trackers, to find more people. Private torrents never do
+- **Max seeds:** connect to up to twice as many people. It's off by default, and suggests turning on a VPN first
+- A speed and a time left that stay steady instead of jumping every second
+- On Android, keeps going with the app closed, the screen off, or after the phone restarts. [iPhones allow less](#iphone)
+
+**Stay in control**
+
+- Pause and resume from the notification, on Android
+- A queue: how many download at once, and which goes first
+- Speed limits for everything, for one torrent, or only at night
+- Only on Wi-Fi, only while charging, only over a VPN, and stop when the battery is low
+- Stop seeding at a ratio, after a time, or as soon as it's complete
+- Save to any folder you choose, also on a memory card
+
+**Keep it tidy**
+
+- Press and hold a torrent for its menu: play, open in another app, pause, limits, copy the magnet link, remove
+- Sort, filter and search your list, pause everything, or select several
+- See files, peers and trackers, add trackers, and check files again
+- Rename torrents, move them to another folder, and save a copy of your list
+- Share a file of your own as a new torrent
+- Messy names like `Some.Film.1968.1080p-GRP` are shown as clean titles
+
+![Choosing files, the menu, sorting, and the question before Max seeds](docs/control.webp)
+
+### Every piece is a piece of the crystal
+
+As parts of a torrent arrive, they light up in the crystal. When it's complete, the crystal is whole.
+
+![The crystal at 8, 35, 90 and 100 percent](docs/crystal.webp)
+
+### Black, grey or light
+
+It follows your phone. Dark is pure black with clear glass, or grey with a switch in Settings.
+
+![Black, grey and light](docs/looks.webp)
 
 ## How it works
 
-- **Android:** the app has the whole torrent engine inside it. Nothing else is needed.
-- **iPhone:** the same app, but Apple doesn't allow torrent clients in the App Store, so you install it with a sideloading tool. Or run the engine on your computer and use the phone as a full-screen remote for it.
-
-You can search for torrents, add magnet links or `.torrent` files, set speed limits, and play or save finished files on the phone. Press and hold a torrent for its menu: play, open in another app, pause, copy the magnet link, remove.
+- **Android:** the app has the whole torrent engine inside it, written in Rust. Nothing else is needed.
+- **iPhone:** the same app with the same engine, but Apple doesn't allow torrent clients in the App Store, so you install it with a sideloading tool. Or run the engine on your computer and use the phone as a full-screen remote for it.
 
 ## Search
 
-Tap **Search or add a torrent** and type. Results come from the [Internet Archive](https://archive.org): free films, music, books, games and software, nearly all available as torrents.
+Tap **Search** and type. Results come from the [Internet Archive](https://archive.org): free films, music, books, games and software, nearly all available as torrents.
 The engine does the searching; the page itself never contacts other sites. Archive torrents include every format of an item, so they can be large.
 
-**Add your own sources.** In the add screen, tap **Search sources** and paste a link to a site. If the site publishes a torrent RSS or Atom feed, the app finds it, and its torrents show up in your searches.
+**Add your own sources.** Tap **+**, then **Search sources**, and paste a link to a site. If the site publishes a torrent RSS or Atom feed, the app finds it, and its torrents show up in your searches.
 It searches what's in the feed, which on most sites is the newest items rather than the whole catalogue. Sites without a feed can't be added.
 
 ## Android
 
 Download `electromagnet.apk` from the newest [release](https://github.com/FilthyL/ElectroMagnet/releases) on your phone, open it, and allow the install when Android asks. It needs Android 11 or newer to save to the public Downloads folder; on Android 10, files stay in the app's own folder.
 
-- Files are saved to **Downloads/ElectroMagnet**, or to any folder you choose in Settings, also on a memory card. The app only gets access to that one folder. Files can be opened in any other app.
-- Pick only the files you want from a torrent, set how many download at once, and choose when seeding stops.
-- Run only on Wi-Fi, while charging or over a VPN, stop when the battery is low, and use other speed limits at night.
-- Sort, filter and search your list, pause everything at once, or follow a source so that new items are added by themselves.
-- See trackers and peers, check files again, move them to another folder, and share a file of your own as a new torrent.
-- Downloads continue with the app closed or the screen off, with a notification showing progress. Seeding only happens while the app is open or something is downloading.
-- Magnet links and `.torrent` files opened anywhere on the phone open in it.
-- It uses mobile data if there's no Wi-Fi.
+- Files are saved to **Downloads/ElectroMagnet**, or to a folder you choose in Settings. The app only gets access to that one folder. Files can be opened in any other app.
+- Without a VPN, **Max seeds** also asks your router to let others connect to you. It never does that while a VPN is on.
+- Downloads continue in the background, with a notification showing progress. Seeding only happens while the app is open or something is downloading.
+- It uses mobile data if there's no Wi-Fi, unless you turn on **Wi-Fi only**.
 - It connects to ordinary TCP peers, not to WebRTC or uTP ones.
 
 ## iPhone
@@ -45,7 +89,7 @@ It has everything the Android app has, with these differences:
 - Files are saved to **On My iPhone → ElectroMagnet** in the Files app, or to a folder you choose in Settings, as long as it isn't in iCloud Drive. They aren't part of iCloud backups.
 - **In the background**, iOS decides. Every app may go on for about half a minute after you leave it. From iOS 26 on, the app also asks iOS to let running downloads finish, with their progress on the Lock Screen and a button to stop them; iOS can end that at any time. Whatever is left carries on when you open the app again. There is no seeding in the background.
 - While something is downloading and the app is open, the screen stays on.
-- **Only over a VPN** stops everything as soon as iOS reports that the VPN is gone. iPhone apps can't be tied to a VPN the way Android apps can, so use your VPN's own kill switch as well.
+- **VPN only** stops everything as soon as iOS reports that the VPN is gone. iPhone apps can't be tied to a VPN the way Android apps can, so use your VPN's own kill switch as well.
 - It doesn't look for people on your own Wi-Fi, and **Max seeds** only means more connections: the app can't ask your router to let others connect to you. Both need a permission that Apple hardly ever gives.
 
 ## iPhone, with your computer
@@ -90,7 +134,7 @@ These are the protections built in. The tests in `engine/tests` cover most of th
   - File paths are checked twice (when the torrent is added, and again in the storage layer), so nothing can be written outside the downloads folder.
   - Trackers, web seeds and "exact source" links that point at your own network are dropped.
   - Tracker and web seed requests over HTTP are checked against private IP ranges, including after DNS lookups and redirects, so a torrent can't use them to probe your router or other devices. UDP trackers are checked the same way. WebSocket trackers aren't used.
-  - Torrents that name fewer than four trackers also use four well-known public ones, to find people faster. Private torrents never do.
+  - Public torrents also use eight well-known public trackers, to find people faster. Private torrents never do.
   - Peer addresses hard-coded into magnet links are ignored.
   - Uploads are limited in size, file count and piece size.
 - **Search.** Built-in search only contacts `https://archive.org` and its subdomains, refuses redirects anywhere else, limits how much it reads, and strips anything typed down to plain words. Pictures are checked by their contents.

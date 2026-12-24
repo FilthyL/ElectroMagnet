@@ -26,13 +26,13 @@ final class AppTests: XCTestCase {
 
     func testSearchAndDownload() throws {
         app.launch()
-        seen("Search or add a torrent", 90)
+        seen("Add a torrent", 90)
         seen("No torrents")
         photo("start")
         try signIn()
 
-        press("Settings", opens: "Speed limits")
-        seen("On My iPhone/ElectroMagnet")
+        press("Settings", opens: "Speed")
+        XCTAssert(folderLine.label.contains("On My iPhone/ElectroMagnet"), folderLine.label)
         XCTAssertFalse(thing("Keep running in the background").exists, "iOS has no such setting")
         photo("settings")
         press("Licences", opens: "ElectroMagnet is open source under the MIT licence. It’s built with the software below.")
@@ -40,7 +40,7 @@ final class AppTests: XCTestCase {
         close()
         close()
 
-        press("Search or add a torrent", opens: "Add torrent")
+        press("Search", opens: "Add torrent")
         let box = page.textFields.firstMatch
         XCTAssert(box.waitForExistence(timeout: 10))
         box.tap()
@@ -88,14 +88,14 @@ final class AppTests: XCTestCase {
         XCTAssertEqual(try torrents().count, 0, "it started without asking")
         press("Choose the files first")
         press("Start download")
-        // Its details open by themselves, with every file ticked.
-        seen("Download all · 6 MB")
+        // The list of its files opens by itself, with every one ticked.
+        seen("3 of 3 files, 6 MB")
         XCTAssertEqual(try torrent()["status"] as? String, "choosing", "it started without waiting for the choice")
         press("one.bin")
         press("three.bin")
-        seen("Download 1 file · 2 MB")
+        seen("1 of 3 files, 2 MB")
         photo("choosing")
-        press("Download 1 file · 2 MB")
+        press("Download 2 MB")
         try until("only that one arrived", 120) { $0["status"] as? String == "seeding" && $0["length"] as? Int == 2 << 20 }
         try checkContents("three files/two.bin")
         // The engine may create the others, but nothing of them may arrive.
@@ -111,17 +111,17 @@ final class AppTests: XCTestCase {
         allow()
         try until("it downloads", 60) { ($0["downloaded"] as? Int ?? 0) > 0 }
 
-        press("Sort, filter and select", opens: "Pause everything")
+        press("Sort and filter", opens: "Pause everything")
         press("Pause everything")
         try until("everything rests", 20) { $0["waitingFor"] as? String == "all" }
         seen("Everything is paused")
         photo("all-paused")
-        press("Sort, filter and select", opens: "Resume everything")
+        press("Sort and filter", opens: "Resume everything")
         press("Resume everything")
         try until("it goes on", 30) { $0["status"] as? String == "downloading" }
 
         // Simulators have no battery, so they never charge.
-        press("Settings", opens: "Speed limits")
+        press("Settings", opens: "Speed")
         press("Only while charging")
         try until("it waits for the charger", 30) { $0["waitingFor"] as? String == "charging" }
         let before = try torrent()["downloaded"] as? Int
@@ -130,7 +130,7 @@ final class AppTests: XCTestCase {
         close()
         seen("Waiting for the charger")
         photo("waiting")
-        press("Settings", opens: "Speed limits")
+        press("Settings", opens: "Speed")
         press("Only while charging")
         try until("it goes on", 30) { $0["status"] as? String == "downloading" }
     }
@@ -142,7 +142,7 @@ final class AppTests: XCTestCase {
         try add("first test file")
         allow()
         try until("it downloads", 60) { ($0["downloaded"] as? Int ?? 0) > 0 }
-        press("Settings", opens: "Speed limits")
+        press("Settings", opens: "Speed")
         press("Max seeds")
         seen("Turn on a VPN first?")
         photo("max-seeds")
@@ -189,7 +189,7 @@ final class AppTests: XCTestCase {
         try add("second test file")
         allow()
         try until("it arrived", 120) { $0["status"] as? String == "seeding" }
-        press("Settings", opens: "Speed limits")
+        press("Settings", opens: "Speed")
         press("Save a copy")
         let save = app.buttons.matching(NSPredicate(format: "label IN {'Save', 'Move', 'Export'}")).firstMatch
         XCTAssert(save.waitForExistence(timeout: 60), "iOS didn't ask where to save it")
@@ -203,7 +203,7 @@ final class AppTests: XCTestCase {
         XCTAssert(eventually(60) { !save.exists }, "the picker stays open")
         let hash = try XCTUnwrap(try torrent()["infoHash"] as? String)
         try api("torrents/\(hash)?deleteFiles=1", method: "DELETE")
-        openPicker(with: "Put a copy back")
+        openPicker { self.press("Put a copy back") }
         choose("ElectroMagnet list")
         try until("it is back, and downloads again", 120) { $0["infoHash"] as? String == hash && $0["status"] as? String == "seeding" }
     }
@@ -212,11 +212,11 @@ final class AppTests: XCTestCase {
     func testChosenFolder() throws {
         let films = try folder("FILMS")
         try start()
-        press("Settings", opens: "Speed limits")
-        openPicker(with: "Change folder")
+        press("Settings", opens: "Speed")
+        openPicker { self.press(self.folderLine) }
         pick("Films")
         XCTAssert(eventually(30) { (try? self.api("settings") as? [String: Any])?["downloadDir"] as? String == "Films" }, "the folder isn't used")
-        seen("Films")
+        XCTAssert(eventually(30) { self.folderLine.label.contains("Films") }, folderLine.label)
         photo("folder")
         close()
         try add("second test file")
@@ -255,7 +255,7 @@ final class AppTests: XCTestCase {
         sleep(40)
         note("After 55 seconds in the background, the engine \((try? torrent()) == nil ? "is paused by iOS" : "still answers").")
         app.activate()
-        seen("Search or add a torrent", 60)
+        seen("Add a torrent", 60)
         try api("settings", ["downloadLimit": -1])
         try until("it finishes", 180) { $0["status"] as? String == "seeding" }
         try checkContents("first test file.bin")
@@ -303,6 +303,62 @@ final class AppTests: XCTestCase {
         XCTAssert(plays, "the sound doesn't play")
     }
 
+    // MARK: - The look
+
+    /// Black in the dark, or grey with a switch, and light otherwise. Also behind the status bar, and after a restart.
+    func testLook() throws {
+        XCUIDevice.shared.appearance = .dark
+        defer { XCUIDevice.shared.appearance = .light }
+        try start()
+        ground([0, 0, 0], "it begins black")
+        photo("black")
+        press("Settings", opens: "Speed")
+        press("Grey dark mode")
+        close()
+        ground([0x25, 0x26, 0x28], "it is grey")
+        photo("grey")
+        app.terminate()
+        try start()
+        ground([0x25, 0x26, 0x28], "it is still grey after a restart")
+        XCUIDevice.shared.appearance = .light
+        ground([0xF7, 0xF7, 0xF5], "it is light when the phone is")
+        photo("light")
+        XCUIDevice.shared.appearance = .dark
+        press("Settings", opens: "Speed")
+        press("Grey dark mode")
+        close()
+        ground([0, 0, 0], "it is black again")
+        XCUIDevice.shared.press(.home)
+        sleep(3)
+        photo("home")
+    }
+
+    /// Checks the colour at the very top of the screen, and at the edge of the page.
+    private func ground(_ wanted: [Int], _ what: String, line: UInt = #line) {
+        var found: [[Int]] = []
+        let same = eventually(30) {
+            found = self.colours([(0.5, 0.002), (0.012, 0.5)])
+            return found.count == 2 && found.allSatisfy { zip($0, wanted).allSatisfy { abs($0 - $1) < 4 } }
+        }
+        XCTAssert(same, "\(what): \(found) instead of \(wanted)", line: line)
+    }
+
+    /// The colours of the screen at these places, given as parts of its width and height.
+    private func colours(_ places: [(Double, Double)]) -> [[Int]] {
+        guard let screen = XCUIScreen.main.screenshot().image.cgImage, let plain = CGColorSpace(name: CGColorSpace.sRGB) else { return [] }
+        return places.compactMap { x, y in
+            let at = CGRect(x: Int(x * Double(screen.width - 1)), y: Int(y * Double(screen.height - 1)), width: 1, height: 1)
+            guard let dot = screen.cropping(to: at) else { return nil }
+            var bytes = [UInt8](repeating: 0, count: 4)
+            let drawn = bytes.withUnsafeMutableBytes { memory -> Bool in
+                guard let canvas = CGContext(data: memory.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: plain, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+                canvas.draw(dot, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+                return true
+            }
+            return drawn ? bytes[0..<3].map(Int.init) : nil
+        }
+    }
+
     // MARK: - The rules themselves
 
     func testRulesAboutThePhone() {
@@ -328,7 +384,7 @@ final class AppTests: XCTestCase {
     private func start() throws {
         app.launchEnvironment["TEST_PEER"] = settings["PEER"]
         app.launch()
-        seen("Search or add a torrent", 120)
+        seen("Add a torrent", 120)
         var problem: Error?
         XCTAssert(eventually(30) {
             do { try self.signIn(); return true } catch { problem = error; return false }
@@ -378,6 +434,9 @@ final class AppTests: XCTestCase {
         (buttons.allElementsBoundByIndex.first { $0.isHittable } ?? buttons.firstMatch).tap()
     }
 
+    /// Where new torrents are saved, in the settings.
+    private var folderLine: XCUIElement { page.links.matching(NSPredicate(format: "label BEGINSWITH 'Save to'")).firstMatch }
+
     /// The newest torrent, in the list on the screen.
     private func row() throws -> XCUIElement {
         let name = try XCTUnwrap(try torrent()["name"] as? String)
@@ -401,14 +460,14 @@ final class AppTests: XCTestCase {
     }
 
     /// Opens the phone's own picker, tapping again if nothing happens. How often that was needed is noted.
-    private func openPicker(with label: String) {
+    private func openPicker(_ press: () -> Void) {
         let there = { self.app.buttons["Browse"].exists || self.app.buttons["BackButton"].exists }
         for tap in 1...3 {
-            press(label)
-            if eventually(60, there) { return note("The picker opened after tap \(tap) on “\(label)”.") }
+            press()
+            if eventually(60, there) { return note("The picker opened after tap \(tap).") }
             photo("no-picker-\(tap)")
         }
-        XCTFail("“\(label)” doesn't open the picker")
+        XCTFail("the picker doesn't open")
     }
 
     /// Picks a file from the app's own folder, in the phone's own picker.

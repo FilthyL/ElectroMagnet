@@ -1,0 +1,139 @@
+{
+  "Complete": {
+    "infoHash": "8a5f405cc3567f1dcaa281efd9e76f87d2324eb0",
+    "name": "Complete",
+    "torrentName": "Complete",
+    "status": "seeding",
+    "length": 240000,
+    "progress": 1.0,
+    "downloaded": 240000,
+    "folder": "",
+    "order": 0,
+    "downloadLimit": -1,
+    "uploadLimit": -1,
+    "addedAt": 1798050346195,
+    "completedAt": 1798050346199,
+    "magnet": "magnet:?xt=urn:btih:8a5f405cc3567f1dcaa281efd9e76f87d2324eb0&dn=Complete",
+    "files": [
+      {
+        "index": 0,
+        "wanted": true,
+        "name": "film.mp4",
+        "path": "Complete/film.mp4",
+        "length": 200000,
+        "progress": 1.0
+      },
+      {
+        "index": 1,
+        "wanted": true,
+        "name": "extra.bin",
+        "path": "Complete/extra.bin",
+        "length": 40000,
+        "progress": 1.0
+      }
+    ],
+    "kind": "video",
+    "fileCount": 2,
+    "pieceCount": 8,
+    "trackers": []
+  },
+  "Halfway": {
+    "infoHash": "9a48a24b08ac220d8674ae8177db3243e75beaf7",
+    "name": "My own name",
+    "torrentName": "Halfway",
+    "status": "paused",
+    "length": 400000,
+    "progress": 0.4915,
+    "downloaded": 196600,
+    "folder": "",
+    "order": 1,
+    "downloadLimit": 300000,
+    "uploadLimit": 50000,
+    "addedAt": 1798050346197,
+    "completedAt": null,
+    "magnet": "magnet:?xt=urn:btih:9a48a24b08ac220d8674ae8177db3243e75beaf7&dn=Halfway&tr=udp%3A%2F%2Ftracker.example.org%3A80%2Fannounce",
+    "files": [
+      {
+        "index": 0,
+        "wanted": true,
+        "name": "film.mp4",
+        "path": "Halfway/film.mp4",
+        "length": 400000,
+        "progress": null
+      },
+      {
+        "index": 1,
+        "wanted": false,
+        "name": "extra.bin",
+        "path": "Halfway/extra.bin",
+        "length": 40000,
+        "progress": null
+      }
+    ],
+    "kind": "video",
+    "fileCount": 2,
+    "pieceCount": null,
+    "trackers": [
+      "udp://tracker.example.org:80/announce"
+    ]
+  },
+  "On the card": {
+    "infoHash": "9b3c79bf56ba3ac0ffd0de67d5a01b6f6201ceb2",
+    "name": "On the card",
+    "torrentName": "On the card",
+    "status": "seeding",
+    "length": 160000,
+    "progress": 1.0,
+    "downloaded": 160000,
+    "folder": "card",
+    "order": 2,
+    "downloadLimit": -1,
+    "uploadLimit": -1,
+    "addedAt": 1798050346198,
+    "completedAt": 1798050346200,
+    "magnet": "magnet:?xt=urn:btih:9b3c79bf56ba3ac0ffd0de67d5a01b6f6201ceb2&dn=On%20the%20card",
+    "files": [
+      {
+        "index": 0,
+        "wanted": true,
+        "name": "film.mp4",
+        "path": "On the card/film.mp4",
+        "length": 120000,
+        "progress": 1.0
+      },
+      {
+        "index": 1,
+        "wanted": true,
+        "name": "extra.bin",
+        "path": "On the card/extra.bin",
+        "length": 40000,
+        "progress": 1.0
+      }
+    ],
+    "kind": "video",
+    "fileCount": 2,
+    "pieceCount": 5,
+    "trackers": []
+  },
+  "settings": {
+    "downloadLimit": 2000000,
+    "uploadLimit": 100000,
+    "downloadDir": "Memory card/Films",
+    "ownFolder": true,
+    "allPaused": false,
+    "totalDown": 0,
+    "totalUp": 0,
+    "atOnce": 3,
+    "seedRatio": 2.0,
+    "seedMinutes": 1440,
+    "night": true,
+    "nightFrom": 1380,
+    "nightTo": 420,
+    "nightDown": 500000,
+    "nightUp": -1,
+    "wifiOnly": true,
+    "chargingOnly": false,
+    "batterySaver": true,
+    "vpnOnly": false
+  }
+}

@@ -21,16 +21,21 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.provider.Settings;
+import android.service.notification.StatusBarNotification;
 import android.text.format.Formatter;
 import android.util.Log;
 
 import org.json.JSONObject;
 
+import java.util.Objects;
+
 /** Keeps the phone awake and downloading, with a notification, for as long as something is downloading. */
 public class DownloadService extends Service {
     private static final int ACTIVE = 1;
     private static final long CHECK_MS = 2000;
+    private static final long NEW_TEXT_MS = 10_000;
     private static final long AWAKE_MS = 60_000;
     private static final String PAUSE = "app.electromagnet.PAUSE";
     private static final String RESUME = "app.electromagnet.RESUME";
@@ -44,6 +49,10 @@ public class DownloadService extends Service {
     private SharedPreferences prefs;
     private boolean inForeground;
     private boolean pausedHere;
+    /** The title and the button of the notification now, its text, and since when. */
+    private String shown;
+    private String shownText;
+    private long shownAt;
     /** Torrents may have to stop the moment Wi-Fi or a VPN goes away. */
     private final ConnectivityManager.NetworkCallback onNetwork = new ConnectivityManager.NetworkCallback() {
         @Override
@@ -126,7 +135,7 @@ public class DownloadService extends Service {
             if (wasDownloading(this) != busy) prefs.edit().putBoolean("downloading", busy).apply();
             if (downloading > 0) {
                 keepGoing(getResources().getQuantityString(R.plurals.downloading, downloading, downloading),
-                        getString(R.string.speed, Formatter.formatShortFileSize(this, status.optLong("speed"))));
+                        getString(R.string.speed, Formatter.formatShortFileSize(this, roughly(status.optLong("speed")))));
                 askToStayOn();
             } else if (waiting > 0) {
                 // Stays ready to go on, but lets the phone sleep.
@@ -135,8 +144,12 @@ public class DownloadService extends Service {
             } else {
                 rest();
                 // Paused with the button of the notification: leave a way to go on.
-                if (pausedHere && status.optInt("resting") > 0) notifications.notify(ACTIVE, notification(getString(R.string.all_paused), null, RESUME).build());
-                else if (pausedHere) notifications.cancel(ACTIVE);
+                if (pausedHere && status.optInt("resting") > 0) {
+                    if (isNew(getString(R.string.all_paused), null, RESUME)) notifications.notify(ACTIVE, notification(getString(R.string.all_paused), null, RESUME).build());
+                } else if (pausedHere) {
+                    notifications.cancel(ACTIVE);
+                    shown = null;
+                }
                 pausedHere = pausedHere && status.optInt("resting") > 0;
             }
             announce(status.optJSONObject("done"));
@@ -193,7 +206,36 @@ public class DownloadService extends Service {
                 .addAction(new Notification.Action.Builder(null, label, pressed).build());
     }
 
+    /**
+     * Whether the notification has to be drawn (again). A tap on its button can get lost while that
+     * happens, so another title or button is shown at once, but another speed only now and then.
+     */
+    private boolean isNew(String title, String text, String action) {
+        String now = title + "\n" + action;
+        boolean soon = Objects.equals(text, shownText) || SystemClock.elapsedRealtime() - shownAt < NEW_TEXT_MS;
+        // Android can take it away a moment after it was shown, when the service leaves the foreground.
+        if (now.equals(shown) && soon && isShowing()) return false;
+        shown = now;
+        shownText = text;
+        shownAt = SystemClock.elapsedRealtime();
+        return true;
+    }
+
+    /** With two digits that mean something: 162345 is 160000. More would only flicker. */
+    static long roughly(long bytes) {
+        long step = 1;
+        while (bytes / step >= 100) step *= 10;
+        return (bytes + step / 2) / step * step;
+    }
+
+    private boolean isShowing() {
+        for (StatusBarNotification one : notifications.getActiveNotifications()) if (one.getId() == ACTIVE) return true;
+        return false;
+    }
+
     private void show(String title, String text, String action) {
+        boolean isNew = isNew(title, text, action);
+        if (inForeground && !isNew) return;
         Notification n = notification(title, text, action).setOngoing(true).build();
         if (inForeground) {
             notifications.notify(ACTIVE, n);
@@ -214,6 +256,7 @@ public class DownloadService extends Service {
         if (!inForeground) return;
         stopForeground(STOP_FOREGROUND_REMOVE);
         inForeground = false;
+        shown = null;
     }
 
     private void letSleep() {

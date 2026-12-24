@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
@@ -62,6 +63,7 @@ public class MainActivity extends Activity {
     private static final String FILE_LINK = "electromagnet-file";
     private static final String BACKGROUND_LINK = "electromagnet-background";
     private static final String VPN_LINK = "electromagnet-vpn";
+    private static final String LOOK_LINK = "electromagnet-look";
     private static final String FOLDER_LINK = "electromagnet-folder";
     private static final String SAVE_LINK = "electromagnet-save";
     /** The only two things that can be saved this way: a copy of the list, and a .torrent file. */
@@ -193,10 +195,13 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
         s.setGeolocationEnabled(false);
+        s.setDomStorageEnabled(true); // so the page can remember the order of the list, and whether to ask for files
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         s.setTextZoom(100);
-        s.setUserAgentString(s.getUserAgentString() + " ElectromagnetPhone"); // the page leaves out what only makes sense on a computer
-        web.setBackgroundColor(getColor(R.color.canvas));
+        // The page leaves out what only makes sense on a computer, and follows the phone's dark mode.
+        boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        s.setUserAgentString(s.getUserAgentString() + (night ? " Night" : "") + " ElectromagnetPhone");
+        paint();
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
         WebView.setWebContentsDebuggingEnabled((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0);
 
@@ -209,6 +214,7 @@ public class MainActivity extends Activity {
                     Toast.makeText(MainActivity.this, R.string.always_on, Toast.LENGTH_SHORT).show();
                 }
                 if (VPN_LINK.equals(url.getScheme()) && request.hasGesture()) showVpnSettings();
+                if (LOOK_LINK.equals(url.getScheme()) && request.hasGesture()) changeLook(url.getSchemeSpecificPart());
                 if (FOLDER_LINK.equals(url.getScheme()) && request.hasGesture()) chooseFolder("pick".equals(url.getSchemeSpecificPart()));
                 if (SAVE_LINK.equals(url.getScheme()) && request.hasGesture()) chooseWhereToSave(url.getSchemeSpecificPart());
                 return !owns(url.toString()); // anything else is not opened
@@ -235,6 +241,7 @@ public class MainActivity extends Activity {
 
             @Override
             public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                Log.w("page", "the web viewer is gone, crashed: " + detail.didCrash());
                 recreate();
                 return true;
             }
@@ -283,6 +290,21 @@ public class MainActivity extends Activity {
         web.setVisibility(View.INVISIBLE);
         starting.setVisibility(View.VISIBLE);
         error.setText(R.string.error_start);
+    }
+
+    /** The dark mode is black, or grey if the page says so. The light one stays as it is. */
+    private void changeLook(String look) {
+        if (!"grey".equals(look) && !"black".equals(look)) return;
+        getSharedPreferences("look", MODE_PRIVATE).edit().putBoolean("grey", "grey".equals(look)).apply();
+        paint();
+    }
+
+    /** Everything around the page: behind the system bars, and before it is there. */
+    private void paint() {
+        int color = getColor(getSharedPreferences("look", MODE_PRIVATE).getBoolean("grey", false) ? R.color.canvas_grey : R.color.canvas);
+        getWindow().getDecorView().setBackgroundColor(color);
+        findViewById(R.id.root).setBackgroundColor(color);
+        web.setBackgroundColor(color);
     }
 
     private void showVpnSettings() {
@@ -433,6 +455,7 @@ public class MainActivity extends Activity {
         View bottom = findViewById(R.id.bottom_strip);
         if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
         else root.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        getWindow().setNavigationBarContrastEnforced(false); // or Android darkens the strip behind its buttons
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             int left, up, right, down;
             if (Build.VERSION.SDK_INT >= 30) {

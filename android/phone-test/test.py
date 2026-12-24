@@ -5,6 +5,8 @@ however the phone tries to stop it.
   test.py app.apk              downloads a free film from the Internet Archive
   test.py app.apk x.torrent    uses this torrent; someone must connect to port 14240
 
+If there is a before.apk beside app.apk, that version is updated to this one.
+
 The emulator has to allow "adb root", which images without Google Play do.
 """
 import base64
@@ -12,6 +14,7 @@ import http.cookiejar
 import json
 import os
 import re
+import struct
 import subprocess
 import sys
 import time
@@ -35,6 +38,15 @@ def adb(*args, ok=True, time_limit=120):
 
 
 def shell(command, **more):
+    if command.startswith('input '):
+        # A busy emulator sometimes refuses to touch the screen at all.
+        for _ in range(3):
+            done = subprocess.run([ADB, 'shell', command], capture_output=True, text=True, timeout=120 * SLOW)
+            if not done.returncode:
+                return done.stdout.strip()
+            still_there(command)
+            print(f'    the phone refused: {command} {done.stderr.strip()}')
+            time.sleep(5)
     return adb('shell', command, **more)
 
 
@@ -48,12 +60,75 @@ def wait(what, look, seconds=60):
         if found:
             return found
         time.sleep(1)
+        still_there(what)
+    fail(what)
+
+
+def still_there(what):
+    """Nothing else can be found out from a phone that is gone, so that is said at once. It is a failure."""
+    for _ in range(3):
+        try:
+            if subprocess.run([ADB, 'get-state'], capture_output=True, text=True, timeout=30 * SLOW).stdout.strip() == 'device':
+                return
+        except subprocess.TimeoutExpired:
+            pass
+        time.sleep(10)
+    raise SystemExit(f'FAILED: the phone is gone, while waiting for: {what}')
+
+
+# How a process of the app may not end: an exit code of its own, a crash (also in the engine), standing still, or not starting.
+BAD_ENDS = {'1': 'ended itself', '4': 'crashed', '5': 'crashed in the engine', '6': 'stood still', '7': 'did not start'}
+
+
+def ends():
+    """How the app's processes ended so far, by Android's own records. Android 10 doesn't keep any."""
+    records = shell(f'dumpsys activity exit-info {APP}', ok=False)
+    return re.findall(r'timestamp=(\S+ \S+) pid=(\d+).*?process=(\S+) reason=(\d+) \(([^)]*)\).*?status=(\d+)', records, re.S)
+
+
+def crashes():
+    """What the log says about crashes of the app, or of the web viewer that shows its page."""
+    ours = rf'Process: {APP}|>>> ({APP}|\S*webview\S*) <<<|am_(crash|anr).*{APP}|the web viewer is gone, crashed: true'
+    logs = shell('logcat -d -b crash; logcat -d -b events | grep -E "am_crash|am_anr"; logcat -d -s page:W', ok=False)
+    return [line for line in logs.splitlines() if re.search(ours, line)]
+
+
+def fail(what):
+    still_there(what)
     print(shell('logcat -d -t 2000 | grep -iE "electromagnet|chromium|FATAL|AndroidRuntime" | tail -40', ok=False))
+    print('--- crashes in the log\n', shell('logcat -d -b crash | tail -60', ok=False))
+    print('--- how the app ended before\n', shell(f'dumpsys activity exit-info {APP}', ok=False)[:6000])
     print(shell('uptime; top -b -n 1 -m 8 | tail -9; dumpsys activity activities | grep -iE "resumedactivity"', ok=False))
     picture = subprocess.run([ADB, 'exec-out', 'screencap', '-p'], capture_output=True, timeout=60 * SLOW).stdout
     print('PICTURE', base64.b64encode(picture).decode())
     print('On the screen:', re.findall(r'(?:text|content-desc|resource-id)="([^"]+)"', screen()))
     raise SystemExit(f'FAILED: {what}')
+
+
+running = None  # the app's process, until the test itself ends it
+
+
+def will_end():
+    """Said before the test ends the app itself."""
+    global running
+    healthy('before it is ended')
+    running = None
+
+
+def healthy(what, downloading=False):
+    """No crash, and no quiet restart either. While nothing is downloading, Android may take the memory back."""
+    global running
+    now = process()
+    # The web viewer's own process ends itself, without an error, when the app is ended.
+    normal = lambda end: end[2] != APP and end[3] == '1' and end[5] == '0'
+    bad = [end for end in ends() if end[3] in BAD_ENDS and not normal(end) or end[3] == '2' and end[5] != '9']
+    if bad or crashes():
+        print(bad, crashes())
+        fail(f'{what}: the app or its web viewer crashed')
+    needed_memory = any(end[1] == running and end[3] == '3' for end in ends()) and not downloading
+    if running and now != running and not needed_memory:
+        fail(f'{what}: the app ended and started again by itself ({running}, now {now})')
+    running = now or None
 
 
 def passed(what):
@@ -105,7 +180,8 @@ def keeps_going(what, seconds=15):
     moved = after['downloaded'] - before['downloaded']
     if moved < LIMIT * seconds * SLOW / 6:
         print(before, after)
-        raise SystemExit(f'FAILED: {what}: only {moved} bytes in {seconds * SLOW:.0f} s')
+        fail(f'{what}: only {moved} bytes in {seconds * SLOW:.0f} s')
+    healthy(what, downloading=True)
     passed(f'{what} ({moved // 1000} KB more in {seconds * SLOW:.0f} s)')
 
 
@@ -137,6 +213,30 @@ def find(text):
         left, top, right, bottom = map(int, match.groups())
         if right - left > 4 and bottom - top > 4:  # what is scrolled away has no size
             return (left + right) // 2, (top + bottom) // 2
+
+
+def picture(name):
+    """Keeps what is on the screen, to look at later."""
+    shown = subprocess.run([ADB, 'exec-out', 'screencap', '-p'], capture_output=True, timeout=60 * SLOW).stdout
+    with open(f'{name}.png', 'wb') as file:
+        file.write(shown)
+
+
+def colours(*places):
+    """The colours of the screen at these places, given as parts of its width and height."""
+    raw = subprocess.run([ADB, 'exec-out', 'screencap'], capture_output=True, timeout=60 * SLOW).stdout
+    if len(raw) < 1000:
+        still_there('a picture of the screen')
+        raise ValueError('no picture of the screen')
+    width, height = struct.unpack('<II', raw[:8])
+    start = len(raw) - width * height * 4
+    at = [start + (int(y * (height - 1)) * width + int(x * (width - 1))) * 4 for x, y in places]
+    return ['#%02x%02x%02x' % tuple(raw[i:i + 3]) for i in at]
+
+
+def ground():
+    """Behind the status bar, in the page, and behind the navigation bar."""
+    return colours((.5, .004), (.012, .5), (.05, .997))
 
 
 def find_id(name):
@@ -211,8 +311,10 @@ def check_files(torrent, folder):
         assert int(size) == file['length'], file
 
 
-def install_and_start():
-    adb('install', '-r', sys.argv[1], time_limit=300)
+def install_and_start(app=None):
+    if process():
+        will_end()
+    adb('install', '-r', app or sys.argv[1], time_limit=300)
     if int(shell('getprop ro.build.version.sdk')) >= 33:
         shell(f'pm grant {APP} android.permission.POST_NOTIFICATIONS')
     shell(f'dumpsys deviceidle whitelist +{APP}')
@@ -227,6 +329,52 @@ def again():
             api('torrents', file.read(), kind='application/x-bittorrent')
     else:
         api('search', {'id': PICKED['id'], 'title': PICKED['title'], 'source': PICKED.get('source') or ''})
+
+
+def seen():
+    """What the owner sees and has set. Leaves out what changes by the second."""
+    settings = {k: v for k, v in api('settings').items() if not k.startswith('total') and k != 'freeSpace'}
+    keep = ('name', 'torrentName', 'status', 'length', 'folder', 'order', 'downloadLimit', 'uploadLimit', 'addedAt', 'magnet', 'fileCount')
+    torrents = {}
+    for t in api('torrents')['torrents']:
+        there = api(f'torrents/{t["infoHash"]}')
+        torrents[t['infoHash']] = {k: there[k] for k in keep}
+        torrents[t['infoHash']]['files'] = [(f['path'], f['length'], f['wanted']) for f in there['files']]
+        torrents[t['infoHash']]['progress'] = there['progress']
+    return settings, torrents
+
+
+def update(older):
+    """Installs this version over an older one that is in use."""
+    will_end()
+    adb('uninstall', APP)
+    install_and_start(older)
+    api('settings', {'downloadLimit': LIMIT, 'uploadLimit': 60_000, 'atOnce': 2, 'seedRatio': 2, 'seedMinutes': 1440, 'batterySaver': True,
+                     'night': True, 'nightFrom': 60, 'nightTo': 65, 'nightDown': 90_000})
+    again()
+    film = state()['infoHash']
+    wait('some of it is there', lambda: api(f'torrents/{film}')['progress'] > .05, 120)
+    api(f'torrents/{film}/name', {'name': 'My own name'})
+    api(f'torrents/{film}/limits', {'downloadLimit': 100_000, 'uploadLimit': 40_000})
+    api(f'torrents/{film}/pause', {}, 'POST')
+    api('create?name=My%20holiday.mp4', bytes(range(256)) * 4000, kind='application/octet-stream')
+    wait('both are there, one of them paused', lambda: sorted(t['status'] for t in api('torrents')['torrents']) == ['paused', 'seeding'], 60)
+    time.sleep(5)
+    settings, torrents = seen()
+    install_and_start()
+    wait('both are there again', lambda: sorted(t['status'] for t in api('torrents')['torrents']) == ['paused', 'seeding'], 60)
+    new_settings, new_torrents = seen()
+    for key, value in settings.items():
+        assert new_settings[key] == value, (key, value, new_settings[key])
+    assert new_torrents.keys() == torrents.keys(), new_torrents
+    for info, then in torrents.items():
+        now = new_torrents[info]
+        assert now.pop('progress') >= then.pop('progress') - .001, (now, then)
+        assert now == then, (now, then)
+    api(f'torrents/{film}/resume', {}, 'POST')
+    reached = api(f'torrents/{film}')['downloaded']
+    wait('it goes on from there', lambda: api(f'torrents/{film}')['downloaded'] > reached + 500_000, 90)
+    passed('installed over the version before, with the list and the settings kept')
 
 
 def main():
@@ -244,6 +392,16 @@ def main():
     listening = shell('cat /proc/net/tcp').lower()
     assert '0100007f:2253' in listening and '00000000:2253' not in listening, 'the engine must only answer inside the phone'
     passed('the engine only answers inside the phone')
+
+    # Nothing in the list yet: the first screen, and the bar at the bottom.
+    for text in ('No torrents', 'Paste a magnet link', 'Choose a .torrent file', 'Search', 'Add a torrent', 'Settings'):
+        wait(f'"{text}" is on the first screen', lambda: find(text), 60)
+    picture('first')
+    tap('Add a torrent')
+    wait('the block opens the screen to add', lambda: find('Share a file of your own'), 30)
+    shell('input keyevent BACK')
+    wait('Back closes it', lambda: find('No torrents') and not find('Share a file of your own'), 30)
+    passed('the first screen says what to do')
 
     api('settings', {'downloadLimit': LIMIT})
     if len(sys.argv) > 2:
@@ -305,6 +463,7 @@ def main():
     shell(f'am start -W -n {APP}/.MainActivity; input keyevent HOME')
     task = re.search(rf'taskId=(\d+).*?{APP}|#(\d+)[^\n]*{APP}', shell('am stack list'))
     old = process()
+    will_end()
     shell(f'am stack remove {task[1] or task[2]}')
     time.sleep(3)
     assert f'{APP}/.MainActivity' not in shell('am stack list'), 'the app should be closed'
@@ -312,6 +471,7 @@ def main():
 
     shell('cmd alarm set-timezone Asia/Tokyo', ok=False)
     old = process()
+    will_end()
     shell(f'kill -9 {old}')
     wait('Android restarts it', lambda: process() not in ('', old), 60)
     wait('the engine is back', engine, 60)
@@ -329,6 +489,7 @@ def main():
     api('settings', {'night': False})
     passed("other limits at night, by the phone's clock")
 
+    will_end()
     adb('reboot')
     time.sleep(10)
     adb('wait-for-device', time_limit=300)
@@ -355,8 +516,37 @@ def main():
     wait('holding it opens the menu', lambda: find('Remove and delete files'), 30)
     for line in ('Resume' if hidden else 'Pause', 'Details', 'Copy magnet link', 'Remove from the list'):
         assert find(line), line
-    with open('menu.png', 'wb') as file:
-        file.write(subprocess.run([ADB, 'exec-out', 'screencap', '-p'], capture_output=True, timeout=60 * SLOW).stdout)
+    picture('menu')
+    # Drawing it has brought down emulated phones before.
+    for _ in range(10):
+        shell('input keyevent BACK')
+        time.sleep(1)
+        shell(f'input swipe {x} {y} {x} {y} 900')
+        time.sleep(1)
+    wait('the menu still opens', lambda: find('Remove and delete files'), 30)
+    passed('the menu opens ten times in a row')
+    # The details, with their tabs.
+    tap('Details')
+    wait('the details open', lambda: find('Trackers'), 30)
+    picture('details')
+    for _ in range(10):
+        shell('input keyevent BACK')
+        time.sleep(1)
+        shell(f'input tap {x} {y}')
+        time.sleep(1)
+    wait('the details still open', lambda: find('Trackers'), 30)
+    passed('the details open ten times in a row')
+    tap('Trackers')
+    answers = '(?:Working|No answer yet)[^"]*'
+    wait('the trackers', lambda: find(answers), 30)
+    tap('Peers')
+    wait('the peers take their place', lambda: find('Trackers') and not find(answers), 30)
+    passed('the details take turns')
+    shell('input keyevent BACK')
+    wait('Back leads to the list', lambda: not find('Trackers'), 30)
+    time.sleep(1)
+    x, y = wait('the torrent is on the screen', lambda: find(name), 60)
+    shell(f'input swipe {x} {y} {x} {y} 900')
     if hidden:
         tap('Resume')
         wait('resume works', lambda: state()['status'] == 'downloading', 30)
@@ -382,6 +572,13 @@ def main():
 
     shell(f'am start -W -n {APP}/.MainActivity')
     x, y = wait('the torrent is on the screen', lambda: find(name), 60)
+    shell(f'input tap {x} {y}')
+    wait('its details say it is complete', lambda: find('100%') and find('Complete') and find('Stop seeding'), 60)
+    picture('complete')
+    shell('input keyevent BACK')
+    wait('Back leads to the list', lambda: not find('Trackers'), 30)
+    passed('the details of a finished torrent show all of it')
+    x, y = wait('the torrent is on the screen', lambda: find(name), 60)
     shell(f'input swipe {x} {y} {x} {y} 900')
     tap('Remove and delete files')
     tap('Tap again to delete the files')
@@ -389,11 +586,37 @@ def main():
     wait('the files are gone', lambda: not shell(f'find {folder} -type f', ok=False), 20)
     passed('remove and delete files')
 
+    # Black in the dark, or grey. The strips behind the bars of the phone follow the page.
+    shell('cmd uimode night yes')
+    wait('the dark mode is black', lambda: ground() == ['#000000'] * 3, 60)
+    picture('black')
+
+    def grey_switch():
+        tap('Settings')
+        scroll_to('Grey dark mode')
+        tap('Grey dark mode')
+        time.sleep(1)
+        shell('input keyevent BACK')
+
+    grey_switch()
+    wait('and grey with the switch', lambda: ground() == ['#252628'] * 3, 60)
+    picture('grey')
+    will_end()
+    shell(f'am force-stop {APP}; am start -W -n {APP}/.MainActivity')
+    wait('the engine is back', engine, 90)
+    wait('it stays grey', lambda: ground() == ['#252628'] * 3, 60)
+    grey_switch()
+    wait('and black again', lambda: ground() == ['#000000'] * 3, 60)
+    shell('cmd uimode night no')
+    wait('the light mode is as before', lambda: ground() == ['#f7f7f5'] * 3, 60)
+    passed('black or grey in the dark, up to the edges of the screen')
+
     # A folder of your own, chosen with the phone's picker.
     shell('mkdir -p /sdcard/Download/Films')
     tap('Settings')
-    scroll_to('Change folder')
-    tap('Change folder')
+    scroll_to('Save to[^"]*')
+    picture('settings')
+    tap('Save to[^"]*')
     # The picker takes a moment to open, and more so to open a folder.
     wait('the picker opens', lambda: find('Films'))
     time.sleep(3 * SLOW)
@@ -446,6 +669,7 @@ def main():
     install_and_start()
     again()
     wait('some of it is there', lambda: state()['progress'] > .05, 120)
+    will_end()
     adb('uninstall', APP)
     install_and_start()
     again()
@@ -454,7 +678,15 @@ def main():
     path = api(f'torrents/{state()["infoHash"]}')['files'][0]['path']
     print(f'    saved as {path}')
     passed('works after uninstalling and installing it again')
+
+    older = os.path.join(os.path.dirname(sys.argv[1]), 'before.apk')
+    if os.path.exists(older):
+        update(older)
+    healthy('at the end')
+    print('    how the app ended, by Android\'s records:', [(end[3], end[4], end[5]) for end in ends()] or 'none kept')
+    passed('no crash, and no restart that the test did not ask for')
     print('ALL PASSED')
 
 
-main()
+if __name__ == '__main__':
+    main()

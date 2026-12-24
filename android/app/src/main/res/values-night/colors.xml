@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ink">#F4F3F0</color>
-    <color name="canvas">#0C0C0D</color>
+    <color name="ink">#E9EBED</color>
+    <color name="canvas">#000000</color>
+    <color name="canvas_grey">#252628</color>
 </resources>

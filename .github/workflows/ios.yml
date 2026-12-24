@@ -128,7 +128,7 @@ jobs:
       fail-fast: false
       matrix:
         tests:
-          - testSearchAndDownload testRulesAboutThePhone testPlaying
+          - testSearchAndDownload testRulesAboutThePhone testPlaying testLook
           - testMagnetLink testTorrentFileAndChoosing testBackup
           - testPausingAndRules testHoldAndDelete testChosenFolder
           - testBackground testComingBack testMaxSeeds

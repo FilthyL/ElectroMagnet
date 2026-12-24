@@ -1,0 +1,90 @@
+{
+  "version": 1,
+  "settings": {
+    "atOnce": 3,
+    "seedRatio": 2.0,
+    "seedMinutes": 1440,
+    "night": true,
+    "nightFrom": 1380,
+    "nightTo": 420,
+    "nightDown": 500000,
+    "nightUp": -1,
+    "wifiOnly": true,
+    "chargingOnly": false,
+    "batterySaver": true,
+    "vpnOnly": false,
+    "downloadLimit": 2000000,
+    "uploadLimit": 100000,
+    "folder": {
+      "id": "card",
+      "label": "Memory card/Films"
+    },
+    "allPaused": false,
+    "totalDown": 0,
+    "totalUp": 0
+  },
+  "torrents": [
+    {
+      "infoHash": "9a48a24b08ac220d8674ae8177db3243e75beaf7",
+      "name": "Halfway",
+      "title": "My own name",
+      "addedAt": 1798050346197,
+      "completedAt": null,
+      "paused": true,
+      "magnet": "magnet:?xt=urn:btih:9a48a24b08ac220d8674ae8177db3243e75beaf7&dn=Halfway&tr=udp%3A%2F%2Ftracker.example.org%3A80%2Fannounce",
+      "length": 400000,
+      "progress": 0.4915,
+      "folder": "",
+      "copy": 0,
+      "only": [
+        0
+      ],
+      "choosing": false,
+      "order": 1,
+      "downloadLimit": 300000,
+      "uploadLimit": 50000,
+      "uploaded": 0,
+      "seeded": 0
+    },
+    {
+      "infoHash": "9b3c79bf56ba3ac0ffd0de67d5a01b6f6201ceb2",
+      "name": "On the card",
+      "title": null,
+      "addedAt": 1798050346198,
+      "completedAt": 1798050346200,
+      "paused": false,
+      "magnet": "magnet:?xt=urn:btih:9b3c79bf56ba3ac0ffd0de67d5a01b6f6201ceb2&dn=On%20the%20card",
+      "length": 160000,
+      "progress": 1.0,
+      "folder": "card",
+      "copy": 0,
+      "only": null,
+      "choosing": false,
+      "order": 2,
+      "downloadLimit": -1,
+      "uploadLimit": -1,
+      "uploaded": 0,
+      "seeded": 3
+    },
+    {
+      "infoHash": "8a5f405cc3567f1dcaa281efd9e76f87d2324eb0",
+      "name": "Complete",
+      "title": null,
+      "addedAt": 1798050346195,
+      "completedAt": 1798050346199,
+      "paused": false,
+      "magnet": "magnet:?xt=urn:btih:8a5f405cc3567f1dcaa281efd9e76f87d2324eb0&dn=Complete",
+      "length": 240000,
+      "progress": 1.0,
+      "folder": "",
+      "copy": 0,
+      "only": null,
+      "choosing": false,
+      "order": 0,
+      "downloadLimit": -1,
+      "uploadLimit": -1,
+      "uploaded": 0,
+      "seeded": 3
+    }
+  ]
+}

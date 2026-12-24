@@ -29,8 +29,8 @@ final class MainViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = UIColor(named: "Canvas")
         setUpWeb()
+        paint()
         setUpStarting()
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(returned), name: UIApplication.willEnterForegroundNotification, object: nil)
@@ -204,6 +204,21 @@ final class MainViewController: UIViewController {
 
     // MARK: - Screens
 
+    /// The dark mode is black, or grey if the page says so. The light one stays as it is.
+    private func changeLook(_ look: String) {
+        guard ["grey", "black"].contains(look) else { return }
+        UserDefaults.standard.set(look == "grey", forKey: "grey")
+        paint()
+    }
+
+    /// Everything around the page: behind the status bar, and before it is there.
+    private func paint() {
+        let ground = UIColor(named: UserDefaults.standard.bool(forKey: "grey") ? "CanvasGrey" : "Canvas")
+        view.backgroundColor = ground
+        web.backgroundColor = ground
+        web.scrollView.backgroundColor = ground
+    }
+
     private func setUpWeb() {
         let settings = WKWebViewConfiguration()
         settings.allowsInlineMediaPlayback = true
@@ -212,8 +227,6 @@ final class MainViewController: UIViewController {
         web.navigationDelegate = self
         web.allowsLinkPreview = false
         web.isOpaque = false
-        web.backgroundColor = UIColor(named: "Canvas")
-        web.scrollView.backgroundColor = UIColor(named: "Canvas")
         web.scrollView.contentInsetAdjustmentBehavior = .never // the page keeps clear of the bottom edge itself
         web.isHidden = true
         web.translatesAutoresizingMaskIntoConstraints = false
@@ -227,7 +240,7 @@ final class MainViewController: UIViewController {
     }
 
     private func setUpStarting() {
-        let magnet = UIImageView(image: UIImage(named: "Magnet"))
+        let crystal = UIImageView(image: UIImage(named: "Crystal"))
         message.textColor = UIColor(named: "Ink")
         message.font = .preferredFont(forTextStyle: .body)
         message.adjustsFontForContentSizeCategory = true
@@ -235,14 +248,12 @@ final class MainViewController: UIViewController {
         message.numberOfLines = 0
         starting.axis = .vertical
         starting.alignment = .center
-        starting.spacing = 24
-        starting.addArrangedSubview(magnet)
+        starting.spacing = 32
+        starting.addArrangedSubview(crystal)
         starting.addArrangedSubview(message)
         starting.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(starting)
         NSLayoutConstraint.activate([
-            magnet.widthAnchor.constraint(equalToConstant: 88),
-            magnet.heightAnchor.constraint(equalToConstant: 88),
             starting.centerYAnchor.constraint(equalTo: view.centerYAnchor),
             starting.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 32),
             starting.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -32)
@@ -261,7 +272,11 @@ final class MainViewController: UIViewController {
 extension MainViewController: WKNavigationDelegate {
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         let url = action.request.url
-        if let url, url.scheme?.hasPrefix("electromagnet-") == true, action.navigationType == .linkActivated, owns(action.sourceFrame.request.url) { follow(url) }
+        if let url, owns(action.sourceFrame.request.url) {
+            // The page itself says when its colours change. Everything else takes a tap on a link.
+            if url.scheme == "electromagnet-look" { changeLook(String(url.absoluteString.dropFirst("electromagnet-look:".count))) }
+            else if url.scheme?.hasPrefix("electromagnet-") == true, action.navigationType == .linkActivated { follow(url) }
+        }
         decisionHandler(owns(url) ? .allow : .cancel) // anything else is not opened
     }
 
