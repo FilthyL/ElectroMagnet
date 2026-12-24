@@ -307,8 +307,8 @@ final class AppTests: XCTestCase {
 
     /// Black in the dark, or grey with a switch, and light otherwise. Also behind the status bar, and after a restart.
     func testLook() throws {
-        XCUIDevice.shared.appearance = .dark
-        defer { XCUIDevice.shared.appearance = .light }
+        try mode("dark")
+        defer { try? mode("light") }
         try start()
         ground([0, 0, 0], "it begins black")
         photo("black")
@@ -320,11 +320,13 @@ final class AppTests: XCTestCase {
         app.terminate()
         try start()
         ground([0x25, 0x26, 0x28], "it is still grey after a restart")
-        XCUIDevice.shared.appearance = .light
+        try mode("light")
         ground([0xF7, 0xF7, 0xF5], "it is light when the phone is")
         photo("light")
-        XCUIDevice.shared.appearance = .dark
         press("Settings", opens: "Speed")
+        XCTAssert(eventually(20) { (self.colours([(0.5, 0.002)]).first?.first ?? 255) < 200 }, "behind the clock it has to dim like the rest")
+        photo("light-settings")
+        try mode("dark")
         press("Grey dark mode")
         close()
         ground([0, 0, 0], "it is black again")
@@ -332,6 +334,9 @@ final class AppTests: XCTestCase {
         sleep(3)
         photo("home")
     }
+
+    /// Changes the phone to dark or light, see run.sh.
+    private func mode(_ wanted: String) throws { try wanted.write(to: folder("RESULTS").appendingPathComponent("appearance"), atomically: true, encoding: .utf8) }
 
     /// Checks the colour at the very top of the screen, and at the edge of the page.
     private func ground(_ wanted: [Int], _ what: String, line: UInt = #line) {

@@ -211,7 +211,7 @@ final class MainViewController: UIViewController {
         paint()
     }
 
-    /// Everything around the page: behind the status bar, and before it is there.
+    /// Everything around the page, and before it is there.
     private func paint() {
         let ground = UIColor(named: UserDefaults.standard.bool(forKey: "grey") ? "CanvasGrey" : "Canvas")
         view.backgroundColor = ground
@@ -227,12 +227,12 @@ final class MainViewController: UIViewController {
         web.navigationDelegate = self
         web.allowsLinkPreview = false
         web.isOpaque = false
-        web.scrollView.contentInsetAdjustmentBehavior = .never // the page keeps clear of the bottom edge itself
+        web.scrollView.contentInsetAdjustmentBehavior = .never // the page keeps clear of the edges itself
         web.isHidden = true
         web.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(web)
         NSLayoutConstraint.activate([
-            web.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            web.topAnchor.constraint(equalTo: view.topAnchor), // the page keeps clear of the clock itself
             web.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
             web.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
             web.bottomAnchor.constraint(equalTo: view.bottomAnchor)

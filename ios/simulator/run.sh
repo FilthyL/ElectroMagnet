@@ -8,7 +8,7 @@ shift
 cd "$(dirname "$0")/.."
 
 work=$(mktemp -d)
-trap 'kill "${peer:-}" 2> /dev/null || true; rm -rf "$work"' EXIT
+trap 'kill "${peer:-}" "${switch:-}" 2> /dev/null || true; rm -rf "$work"' EXIT
 python3 simulator/peer.py "$work" 42111 > "$results/peer.log" 2>&1 &
 peer=$!
 
@@ -46,6 +46,16 @@ for _ in $(seq 60); do
   sleep 10
 done
 echo "Ready after $SECONDS seconds, load $(sysctl -n vm.loadavg)"
+
+# A test asks for the dark or the light mode by writing it here. Asking from inside the simulator isn't always heard.
+(
+  now=light
+  while sleep 0.5; do
+    wanted=$(cat "$results/appearance" 2> /dev/null || true)
+    if [ -n "$wanted" ] && [ "$wanted" != "$now" ] && xcrun simctl ui "$phone" appearance "$wanted"; then now=$wanted; fi
+  done
+) &
+switch=$!
 
 # try <name of the test>: once, with a newly installed app
 try() {
