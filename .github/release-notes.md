@@ -3,7 +3,7 @@ Torrents download on the phone itself, with no computer needed.
 **New in this version**
 
 - A whole new look: a pure black dark mode with clear glass, warm white in the light, and one ice blue for what is moving. Prefer grey over black? There is a switch in Settings, under Look
-- A new icon: a crystal arrow on green
+- A new icon: a crystal arrow on black
 - Watch a download put the crystal together. Every piece that arrives shows its own part of it, and at 100 % it is whole
 - One bar at the bottom for searching, adding and settings
 - The details have tabs for files, peers, trackers and everything else. Choosing files has its own screen, with Select all

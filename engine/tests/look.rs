@@ -194,8 +194,7 @@ fn nothing_that_moves_has_a_soft_shadow() {
 #[test]
 fn there_is_no_pink_or_violet_and_no_orange() {
     for (place, text) in [("styles.css", CSS), ("index.html", HTML), ("app.js", JS), ("look.js", LOOK), ("icon.svg", include_str!("../../public/icons/icon.svg")), ("manifest", include_str!("../../public/manifest.webmanifest")),
-        ("Android", include_str!("../../android/app/src/main/res/values/colors.xml")), ("Android at night", include_str!("../../android/app/src/main/res/values-night/colors.xml")),
-        ("the icon", include_str!("../../android/app/src/main/res/drawable/ic_launcher_background.xml"))] {
+        ("Android", include_str!("../../android/app/src/main/res/values/colors.xml")), ("Android at night", include_str!("../../android/app/src/main/res/values-night/colors.xml"))] {
         for c in colours(text) {
             let (r, g, b) = (c[0] / 255.0, c[1] / 255.0, c[2] / 255.0);
             let (most, least) = (r.max(g).max(b), r.min(g).min(b));
@@ -208,6 +207,14 @@ fn there_is_no_pink_or_violet_and_no_orange() {
             assert!(!(14.0..65.0).contains(&hue), "{place}: {c:?} is orange or copper");
         }
     }
+}
+
+#[test]
+fn the_icon_is_the_crystal_on_black() {
+    let android = include_str!("../../android/app/src/main/res/mipmap-anydpi/ic_launcher.xml");
+    assert!(android.contains("<background android:drawable=\"@android:color/black\" />"));
+    let svg = include_str!("../../public/icons/icon.svg");
+    assert!(svg.contains("<rect width=\"64\" height=\"64\" rx=\"14.4\"/>"), "without a fill, that is black");
 }
 
 #[test]
