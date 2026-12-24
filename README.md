@@ -74,6 +74,8 @@ It searches what's in the feed, which on most sites is the newest items rather t
 
 Download `electromagnet.apk` from the newest [release](https://github.com/FilthyL/ElectroMagnet/releases) on your phone, open it, and allow the install when Android asks. It needs Android 11 or newer to save to the public Downloads folder; on Android 10, files stay in the app's own folder.
 
+Updates install over the old version and keep your list. Only beta 3 and older have to be uninstalled first, because they were signed with another key.
+
 - Files are saved to **Downloads/ElectroMagnet**, or to a folder you choose in Settings. The app only gets access to that one folder. Files can be opened in any other app.
 - Without a VPN, **Max seeds** also asks your router to let others connect to you. It never does that while a VPN is on.
 - Downloads continue in the background, with a notification showing progress. Seeding only happens while the app is open or something is downloading.
