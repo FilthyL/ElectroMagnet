@@ -203,7 +203,7 @@ final class AppTests: XCTestCase {
         XCTAssert(eventually(60) { !save.exists }, "the picker stays open")
         let hash = try XCTUnwrap(try torrent()["infoHash"] as? String)
         try api("torrents/\(hash)?deleteFiles=1", method: "DELETE")
-        press("Put a copy back")
+        openPicker(with: "Put a copy back")
         choose("ElectroMagnet list")
         try until("it is back, and downloads again", 120) { $0["infoHash"] as? String == hash && $0["status"] as? String == "seeding" }
     }
@@ -213,7 +213,7 @@ final class AppTests: XCTestCase {
         let films = try folder("FILMS")
         try start()
         press("Settings", opens: "Speed limits")
-        press("Change folder")
+        openPicker(with: "Change folder")
         pick("Films")
         XCTAssert(eventually(30) { (try? self.api("settings") as? [String: Any])?["downloadDir"] as? String == "Films" }, "the folder isn't used")
         seen("Films")
@@ -400,10 +400,19 @@ final class AppTests: XCTestCase {
         if ask.waitForExistence(timeout: 10) { ask.tap() }
     }
 
+    /// Opens the phone's own picker, tapping again if nothing happens. How often that was needed is noted.
+    private func openPicker(with label: String) {
+        let there = { self.app.buttons["Browse"].exists || self.app.buttons["BackButton"].exists }
+        for tap in 1...3 {
+            press(label)
+            if eventually(60, there) { return note("The picker opened after tap \(tap) on “\(label)”.") }
+            photo("no-picker-\(tap)")
+        }
+        XCTFail("“\(label)” doesn't open the picker")
+    }
+
     /// Picks a file from the app's own folder, in the phone's own picker.
     private func choose(_ name: String) {
-        let files = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'choose file'")).firstMatch
-        if files.waitForExistence(timeout: 5) { files.tap() }
         find(name, by: ["On My iPhone", "ElectroMagnet"]).tap()
         let open = app.buttons["Open"]
         if open.waitForExistence(timeout: 5), open.isEnabled { open.tap() }
@@ -431,12 +440,18 @@ final class AppTests: XCTestCase {
         while Date() < end {
             sleep(3) // folders slide in
             if cell(name).exists { return cell(name) }
-            if let place = way.reversed().map(cell).first(where: { $0.exists }) {
-                place.tap()
+            photo("looking-for-\(name)")
+            if let place = way.reversed().first(where: { cell($0).exists }) {
+                note("In the picker: going into \(place)")
+                cell(place).tap()
             } else if browse.exists, !browse.isSelected {
+                note("In the picker: Browse")
                 browse.tap()
             } else if back.exists {
+                note("In the picker: back to \(back.label)")
                 back.tap()
+            } else {
+                note("In the picker: nothing to go by")
             }
         }
         XCTFail("\(name) isn't in the picker")
