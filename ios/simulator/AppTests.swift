@@ -554,15 +554,14 @@ final class AppTests: XCTestCase {
     private func send(_ request: Data) throws -> Data {
         let connection = NWConnection(host: "127.0.0.1", port: 8787, using: .tcp)
         defer { connection.cancel() }
-        let done = DispatchSemaphore(value: 0)
+        let outcome = Outcome()
+        // Only used on the connection's own queue.
         var answer = Data()
-        var problem: Error? = URLError(.timedOut)
         func receive() {
             connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { data, _, isLast, error in
                 if let data { answer += data }
                 if isLast || error != nil {
-                    problem = answer.isEmpty ? (error as Error?) ?? URLError(.badServerResponse) : nil
-                    done.signal()
+                    outcome.set(answer.isEmpty ? .failure(error ?? URLError(.badServerResponse)) : .success(answer))
                 } else {
                     receive()
                 }
@@ -570,15 +569,34 @@ final class AppTests: XCTestCase {
         }
         connection.stateUpdateHandler = { state in
             // "Waiting" means refused, and that it would try again later.
-            if case .waiting(let error) = state { problem = error; done.signal() }
-            if case .failed(let error) = state { problem = error; done.signal() }
+            if case .waiting(let error) = state { outcome.set(.failure(error)) }
+            if case .failed(let error) = state { outcome.set(.failure(error)) }
         }
         connection.start(queue: DispatchQueue(label: "connection"))
         connection.send(content: request, completion: .contentProcessed { _ in })
         receive()
-        _ = done.wait(timeout: .now() + 15)
-        if let problem { throw problem }
-        return answer
+        return try outcome.wait(15)
+    }
+
+    /// What came of a request. The first thing that is said counts, whatever the connection says later.
+    private final class Outcome: @unchecked Sendable {
+        private let lock = NSLock()
+        private let there = DispatchSemaphore(value: 0)
+        private var result: Result<Data, Error>?
+
+        func set(_ new: Result<Data, Error>) {
+            lock.withLock {
+                guard result == nil else { return }
+                result = new
+                there.signal()
+            }
+        }
+
+        func wait(_ seconds: TimeInterval) throws -> Data {
+            _ = there.wait(timeout: .now() + seconds)
+            guard let result = lock.withLock({ result }) else { throw URLError(.timedOut) }
+            return try result.get()
+        }
     }
 
     private func torrents() throws -> [[String: Any]] {
