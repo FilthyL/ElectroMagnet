@@ -1044,12 +1044,12 @@
     errBox.hidden = !d.error
     say(errBox, d.error || '')
 
-    $('#detail-progress').hidden = done || d.status === 'metadata'
+    $('#detail-progress').hidden = d.status === 'metadata'
     say($('#detail-percent'), pct(d.progress))
-    say($('#detail-amount'), amount(d.downloaded, d.length).replace(/ (?!of)/g, '\u00a0'))
-    say($('#detail-left'), d.status === 'paused' ? 'Paused' : eta(d.eta))
-    updatePieces(d)
-    say($('#detail-piece-note'), d.pieceCount
+    say($('#detail-amount'), done ? 'Complete' : amount(d.downloaded, d.length).replace(/ (?!of)/g, '\u00a0'))
+    say($('#detail-left'), done ? bytes(d.downloaded) : d.status === 'paused' ? 'Paused' : eta(d.eta))
+    updatePieces(d, done)
+    say($('#detail-piece-note'), d.pieceCount && !done
       ? `${Math.floor(d.progress * d.pieceCount).toLocaleString()} of ${d.pieceCount.toLocaleString()} pieces, ${bytes(d.pieceLength)} each`
       : '')
 
@@ -1158,10 +1158,11 @@
     return covers
   }
   let blocks = null
-  function updatePieces (d) {
+  function updatePieces (d, done) {
     if (!blocks) blocks = buildPieces()
     const count = blocks.length
-    const map = d.pieces || '9'.repeat(Math.round(d.progress * count)).padEnd(count, '0')
+    // A finished torrent is a whole crystal, also if only some of its files were wanted.
+    const map = (!done && d.pieces) || '9'.repeat(Math.round(d.progress * count)).padEnd(count, '0')
     let whole = true
     blocks.forEach((covers, i) => {
       // The engine sends up to 336 slices, small torrents have fewer.

@@ -2,8 +2,12 @@ Torrents download on the phone itself, with no computer needed.
 
 **New in this version**
 
+- The app icon is now the crystal on pure black
+- A finished torrent shows the whole crystal, with "Complete". Before, the crystal disappeared at the very end
+
+**Also new since beta 4**
+
 - A whole new look: a pure black dark mode with clear glass, warm white in the light, and one ice blue for what is moving. Prefer grey over black? There is a switch in Settings, under Look
-- A new icon: a crystal arrow on black
 - Watch a download put the crystal together. Every piece that arrives shows its own part of it, and at 100 % it is whole
 - One bar at the bottom for searching, adding and settings
 - The details have tabs for files, peers, trackers and everything else. Choosing files has its own screen, with Select all
@@ -36,7 +40,7 @@ Torrents download on the phone itself, with no computer needed.
 
 **To install:** download `electromagnet.apk` below on your phone and open it. Android 11 or newer is best.
 
-**Coming from beta 4?** Just install it over the old version. Your list, your settings and your files stay.
+**Coming from beta 4 or 5?** Just install it over the old version. Your list, your settings and your files stay.
 
 **Coming from beta 3 or older?** Uninstall that first, just this once, because those versions were signed with another key. On Android 11 or newer your downloaded files stay.
 

@@ -572,6 +572,13 @@ def main():
 
     shell(f'am start -W -n {APP}/.MainActivity')
     x, y = wait('the torrent is on the screen', lambda: find(name), 60)
+    shell(f'input tap {x} {y}')
+    wait('its details say it is complete', lambda: find('100%') and find('Complete') and find('Stop seeding'), 60)
+    picture('complete')
+    shell('input keyevent BACK')
+    wait('Back leads to the list', lambda: not find('Trackers'), 30)
+    passed('the details of a finished torrent show all of it')
+    x, y = wait('the torrent is on the screen', lambda: find(name), 60)
     shell(f'input swipe {x} {y} {x} {y} 900')
     tap('Remove and delete files')
     tap('Tap again to delete the files')
