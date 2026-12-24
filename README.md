@@ -46,7 +46,7 @@ It has everything the Android app has, with these differences:
 - **In the background**, iOS decides. Every app may go on for about half a minute after you leave it. From iOS 26 on, the app also asks iOS to let running downloads finish, with their progress on the Lock Screen and a button to stop them; iOS can end that at any time. Whatever is left carries on when you open the app again. There is no seeding in the background.
 - While something is downloading and the app is open, the screen stays on.
 - **Only over a VPN** stops everything as soon as iOS reports that the VPN is gone. iPhone apps can't be tied to a VPN the way Android apps can, so use your VPN's own kill switch as well.
-- It doesn't look for people on your own Wi-Fi, because that needs a permission from Apple.
+- It doesn't look for people on your own Wi-Fi, and **Max seeds** only means more connections: the app can't ask your router to let others connect to you. Both need a permission that Apple hardly ever gives.
 
 ## iPhone, with your computer
 

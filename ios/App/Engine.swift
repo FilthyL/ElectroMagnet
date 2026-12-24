@@ -23,6 +23,7 @@ enum Engine {
         var arrived: Int64
         var done: Done?
         var held: String?
+        var vpn: Bool?
         var rules: PhoneRules
     }
 
@@ -46,6 +47,7 @@ enum Engine {
             } catch {
                 Log.note("could not prepare the folders: \(error.localizedDescription)")
             }
+            allowManyConnections()
             answer(electromagnet_begin(data.path, downloads.path) { folder in
                 ChosenFolder.find(String(cString: folder)).flatMap { electromagnet_text($0.path) }
             }, then)
@@ -62,6 +64,8 @@ enum Engine {
     static func activity() -> Activity? { text(electromagnet_activity()).flatMap(read) }
 
     static func hold(_ reason: String) { electromagnet_hold(reason) }
+
+    static func vpn(_ on: Bool) { electromagnet_vpn(on) }
 
     static func choose(folder: String, label: String) { electromagnet_choose(folder, label) }
 
@@ -101,6 +105,14 @@ enum Engine {
             Log.note("the engine said something unexpected: \(error)")
             return nil
         }
+    }
+
+    /// Every connection counts as an open file, and iOS starts apps with room for only 256.
+    private static func allowManyConnections() {
+        var limit = rlimit()
+        guard getrlimit(RLIMIT_NOFILE, &limit) == 0 else { return }
+        limit.rlim_cur = min(limit.rlim_max, rlim_t(OPEN_MAX))
+        if setrlimit(RLIMIT_NOFILE, &limit) == 0 { Log.note("room for \(limit.rlim_cur) open files") }
     }
 
     private static func keepOutOfBackups(_ folder: URL) throws {

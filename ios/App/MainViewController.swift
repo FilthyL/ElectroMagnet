@@ -75,8 +75,10 @@ final class MainViewController: UIViewController {
 
     private func look() {
         guard !checking, let now = Engine.activity() else { return }
+        let phone = self.phone.state
+        if now.vpn != phone.vpn { Engine.vpn(phone.vpn) }
         if !background.asleep {
-            let reason = now.rules.reason(phone.state)
+            let reason = now.rules.reason(phone)
             if reason != now.held ?? "" { Engine.hold(reason) }
         }
         // A locked phone stops downloading sooner or later, so the screen stays on meanwhile.

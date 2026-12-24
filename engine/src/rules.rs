@@ -29,6 +29,10 @@ pub struct Rules {
     pub charging_only: bool,
     pub battery_saver: bool,
     pub vpn_only: bool,
+    /// More connections for each torrent.
+    pub max_seeds: bool,
+    /// Whether the owner agreed to be reachable at their own address, without a VPN.
+    pub direct: bool,
 }
 
 impl Default for Rules {
@@ -46,6 +50,8 @@ impl Default for Rules {
             charging_only: false,
             battery_saver: false,
             vpn_only: false,
+            max_seeds: false,
+            direct: false,
         }
     }
 }
@@ -79,6 +85,9 @@ impl Rules {
         yes("chargingOnly", &mut self.charging_only);
         yes("batterySaver", &mut self.battery_saver);
         yes("vpnOnly", &mut self.vpn_only);
+        yes("maxSeeds", &mut self.max_seeds);
+        yes("direct", &mut self.direct);
+        self.direct &= self.max_seeds; // has to be agreed to again each time
     }
 
     pub fn to_json(&self) -> Value {
@@ -86,7 +95,14 @@ impl Rules {
             "atOnce": self.at_once, "seedRatio": self.ratio, "seedMinutes": self.minutes,
             "night": self.night, "nightFrom": self.from, "nightTo": self.to, "nightDown": self.night_down, "nightUp": self.night_up,
             "wifiOnly": self.wifi_only, "chargingOnly": self.charging_only, "batterySaver": self.battery_saver, "vpnOnly": self.vpn_only,
+            "maxSeeds": self.max_seeds, "direct": self.direct,
         })
+    }
+
+    /// Whether the router may be asked to let others connect. With a VPN that would
+    /// bring nothing, and give away the address it hides. `None` if nobody knows.
+    pub fn opens_port(&self, vpn: Option<bool>) -> bool {
+        self.max_seeds && self.direct && !self.vpn_only && vpn == Some(false)
     }
 
     pub fn is_night(&self, minute: u32) -> bool {
@@ -121,6 +137,23 @@ mod tests {
         assert_eq!(at(&rules), [false, false, true, true, false]);
         rules.night = false;
         assert_eq!(at(&rules), [false; 5]);
+    }
+
+    #[test]
+    fn a_port_is_only_opened_with_consent_and_without_a_vpn() {
+        let mut rules = Rules::default();
+        assert!(!rules.opens_port(Some(false)));
+        rules.change(&json!({ "direct": true }), |_| 0);
+        assert!(!rules.direct, "not without the switch");
+        rules.change(&json!({ "maxSeeds": true }), |_| 0);
+        assert!(!rules.opens_port(Some(false)), "not without consent");
+        rules.change(&json!({ "direct": true }), |_| 0);
+        assert!(rules.opens_port(Some(false)) && !rules.opens_port(Some(true)) && !rules.opens_port(None));
+        rules.vpn_only = true;
+        assert!(!rules.opens_port(Some(false)));
+        rules.change(&json!({ "maxSeeds": false }), |_| 0);
+        rules.change(&json!({ "maxSeeds": true, "vpnOnly": false }), |_| 0);
+        assert!(!rules.opens_port(Some(false)), "consent ends with the switch");
     }
 
     #[test]

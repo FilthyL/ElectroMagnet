@@ -184,7 +184,15 @@ def press(text):
             shell(f'input tap {x} {y}')
             time.sleep(2)
 
+    # It slides into place, which takes a while on a busy phone. Tapped once, when it stands still.
     x, y = wait(f'"{text}" is in the notification', there, 90)
+    for _ in range(20):
+        time.sleep(1.5)
+        now = find(text)
+        if now == (x, y):
+            break
+        x, y = now or (x, y)
+    print('    tapping', text, 'at', (x, y))
     shell(f'input tap {x} {y}')
 
 

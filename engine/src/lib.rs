@@ -12,6 +12,8 @@ pub mod http;
 #[cfg(any(target_os = "ios", all(unix, feature = "testing")))]
 pub mod ios;
 pub mod meta;
+mod pace;
+pub mod router;
 pub mod rules;
 pub mod search;
 pub mod server;

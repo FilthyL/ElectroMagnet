@@ -263,6 +263,19 @@
     </div>
   </section>
 
+  <section id="sheet-seeds" class="sheet" role="dialog" aria-modal="true" aria-labelledby="seeds-title" hidden>
+    <header class="sheet-bar">
+      <h2 id="seeds-title">Turn on a VPN first?</h2>
+      <button class="round" type="button" aria-label="Close" data-close data-icon="close"></button>
+    </header>
+    <p class="soft">Everyone who shares a torrent can see your internet address. With Max seeds, you connect to up to twice as many people. A VPN hides your address from them.</p>
+    <p id="seeds-router" class="soft">Without a VPN, the app also asks your router to let others connect to you. That can reach seeds you couldn’t reach before.</p>
+    <div class="buttons buttons-stack">
+      <a id="seeds-vpn" class="primary" href="electromagnet-vpn:" hidden>Open VPN settings</a>
+      <button id="seeds-on" class="secondary" type="button">Turn on without a VPN</button>
+    </div>
+  </section>
+
   <section id="sheet-settings" class="sheet sheet-tall" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
     <header class="sheet-bar">
       <h2 id="settings-title">Settings</h2>
@@ -294,6 +307,10 @@
       <label class="line switch"><span>Stop below 20% battery</span><input type="checkbox" data-rule="batterySaver"></label>
       <label class="line switch"><span>Only over a VPN</span><input type="checkbox" data-rule="vpnOnly"></label>
     </div>
+
+    <h3 class="section">Finding seeds</h3>
+    <label class="line switch"><span>Max seeds</span><input id="max-seeds" type="checkbox"></label>
+    <p id="max-seeds-note" class="soft fine"></p>
 
     <h3 class="section">Queue and seeding</h3>
     <label class="line"><span>Download at once</span>

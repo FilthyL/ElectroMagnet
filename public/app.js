@@ -197,7 +197,7 @@
     openSheetEl.hidden = true
     if (openSheetEl.id === 'sheet-detail') { detailHash = null; choosing = null }
     // These two open from another sheet, so closing them goes back there.
-    const back = !silent && { 'sheet-sources': 'sheet-add', 'sheet-licences': 'sheet-settings', 'sheet-people': 'sheet-detail', 'sheet-more': detailHash ? 'sheet-detail' : null }[openSheetEl.id]
+    const back = !silent && { 'sheet-sources': 'sheet-add', 'sheet-licences': 'sheet-settings', 'sheet-seeds': 'sheet-settings', 'sheet-people': 'sheet-detail', 'sheet-more': detailHash ? 'sheet-detail' : null }[openSheetEl.id]
     openSheetEl = null
     $('#scrim').hidden = true
     document.body.classList.remove('locked')
@@ -1357,6 +1357,8 @@
     $('#stay-on').hidden = onIPhone // iOS has no such setting
     $('#folder-tools').hidden = false
     $('#phone-rules').hidden = false
+    $('#seeds-vpn').hidden = onIPhone // no app can open those there
+    $('#seeds-router').hidden = onIPhone // iOS keeps apps from finding the router
     $('#backup-save').href = saveLink('backup', 'ElectroMagnet list.json')
   } else if (/Android/.test(navigator.userAgent)) {
     $('#install-help').textContent = 'In Chrome, open the menu, then tap Add to Home screen.'
@@ -1383,6 +1385,8 @@
   }
   function showRules (s) {
     document.querySelectorAll('[data-rule]').forEach(box => { box.checked = s[box.dataset.rule] })
+    $('#max-seeds').checked = s.maxSeeds
+    $('#max-seeds-note').textContent = seedsNote(s)
     $('#night-rules').hidden = !s.night
     $('#night-from').value = clock(s.nightFrom)
     $('#night-to').value = clock(s.nightTo)
@@ -1391,6 +1395,30 @@
     choose($('#at-once'), String(s.atOnce))
     choose($('#seed-rule'), `${s.seedRatio} ${s.seedMinutes}`)
   }
+  /** What "Max seeds" does right now. */
+  function seedsNote (s) {
+    if (!s.maxSeeds) return 'Connects to more people at once. Best with a VPN.'
+    if (onIPhone) return s.vpn ? 'More connections, through your VPN.' : 'More connections. Everyone who shares a torrent can see your internet address.'
+    if (s.portOpen) return 'More connections, and others can connect to you.'
+    if (s.vpn || s.vpnOnly) return 'More connections. With a VPN, your router isn’t asked to let others in.'
+    return s.direct ? 'More connections. Your router hasn’t let others in so far, and not every router does.' : 'More connections. Turn it off and on again to also let others connect to you.'
+  }
+  $('#max-seeds').addEventListener('change', async e => {
+    if (!e.target.checked) return setRule({ maxSeeds: false })
+    e.target.checked = false // until it has been decided
+    const s = await act(() => api('/api/settings'))
+    if (!s) return
+    if (s.vpn || s.vpnOnly) return setRule({ maxSeeds: true })
+    openSheet('sheet-seeds')
+  })
+  $('#seeds-on').addEventListener('click', async () => {
+    await setRule({ maxSeeds: true, direct: !onIPhone })
+    closeSheet()
+    setTimeout(async () => { // the router takes a moment to answer
+      try { showRules(await api('/api/settings')) } catch {}
+    }, 9000)
+  })
+  $('#seeds-vpn').addEventListener('click', () => setTimeout(closeSheet)) // after the link has been followed
   // Each of these is saved as soon as it is changed.
   async function setRule (json) {
     const s = await act(() => api('/api/settings', { method: 'POST', json }))

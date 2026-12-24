@@ -218,6 +218,12 @@ pub unsafe extern "C" fn electromagnet_hold(reason: *const c_char) {
     }
 }
 
+/// Whether a VPN is on.
+#[unsafe(no_mangle)]
+pub extern "C" fn electromagnet_vpn(on: bool) {
+    with(|app| app.engine.vpn(on));
+}
+
 /// Copies a text for the engine, as an answer to `Find`.
 ///
 /// # Safety

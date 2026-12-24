@@ -223,6 +223,8 @@ button { background: none; border: 0; cursor: pointer; touch-action: manipulatio
 button:active { opacity: .7; }
 .buttons { display: flex; gap: 10px; margin-top: 22px; }
 .buttons-stack { flex-direction: column; }
+a.primary, a.secondary { text-decoration: none; }
+.soft + .soft { margin-top: 10px; }
 .danger { color: var(--danger); }
 
 .line {

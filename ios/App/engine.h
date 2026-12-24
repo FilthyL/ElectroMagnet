@@ -16,6 +16,8 @@ char *_Nullable electromagnet_activity(void);
 void electromagnet_choose(const char *_Nonnull folder, const char *_Nonnull label);
 /// Why nothing may run right now: "wifi", "vpn", "charging" or "battery". Empty if all is well.
 void electromagnet_hold(const char *_Nonnull reason);
+/// Whether a VPN is on.
+void electromagnet_vpn(bool on);
 char *_Nullable electromagnet_text(const char *_Nonnull text);
 void electromagnet_free(char *_Nullable text);
 

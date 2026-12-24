@@ -60,6 +60,7 @@ async fn main() -> anyhow::Result<()> {
         ..Config::new(folder("DATA_DIR", "data")?, folder("DOWNLOAD_DIR", "downloads")?)
     })
     .await?;
+    app.engine.vpn(false); // on a computer it can't tell, so the owner's word counts
     if std::env::args().any(|a| a == "--reset-key") {
         app.auth.new_key()?;
         println!("\n  A new access key was created and every device was signed out.");

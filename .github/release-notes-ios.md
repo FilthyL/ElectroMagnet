@@ -10,7 +10,9 @@ ElectroMagnet for iPhone, now with the same engine and features as the Android b
 - Other speed limits at night, and limits for a single torrent
 - Press and hold a torrent for its menu. Sort, filter and search your list, pause everything, or select several
 - Choose the folder for your downloads, anywhere on your iPhone
-- See how many seeds and peers there are, trackers and peers, and check files again
+- See how many seeds and peers there are, and which trackers and people. It also finds more of them, and shows a steady speed
+- Max seeds, in Settings: up to twice as many connections. Best with a VPN
+- Check files again, rename torrents, and move them to another folder
 - Share a file of your own as a torrent, save `.torrent` files, and save a copy of your list
 - Follow a source: new items with your words are added by themselves
 - On iOS 26 or newer, the app asks iOS to finish running downloads in the background, with their progress on the Lock Screen

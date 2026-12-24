@@ -102,6 +102,11 @@ async fn an_iphone_can_run_it() {
     unsafe { electromagnet_hold(c"".as_ptr()) };
     page.until(|t| t["status"] == "downloading").await;
 
+    // What the page says about Max seeds depends on this.
+    electromagnet_vpn(true);
+    assert_eq!(answer(electromagnet_activity())["vpn"], true);
+    assert_eq!(page.send("GET", "/api/settings", "", b"").await.1["vpn"], true);
+
     // The connections are taken away: it starts anew, with another key, and carries on.
     // A conversation that is still open must not go on with the engine that is replaced.
     let mut open = tokio::net::TcpStream::connect(page.at).await.unwrap();

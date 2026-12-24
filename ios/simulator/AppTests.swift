@@ -135,6 +135,30 @@ final class AppTests: XCTestCase {
         try until("it goes on", 30) { $0["status"] as? String == "downloading" }
     }
 
+    /// More connections, but nothing an iPhone app can't do: no router, and no way to the VPN settings.
+    func testMaxSeeds() throws {
+        try start()
+        try slowly()
+        try add("first test file")
+        allow()
+        try until("it downloads", 60) { ($0["downloaded"] as? Int ?? 0) > 0 }
+        press("Settings", opens: "Speed limits")
+        press("Max seeds")
+        seen("Turn on a VPN first?")
+        photo("max-seeds")
+        XCTAssertFalse(thing("Open VPN settings").exists, "iOS has no link to those")
+        XCTAssertFalse(page.staticTexts.containing(NSPredicate(format: "label CONTAINS 'router'")).firstMatch.exists)
+        press("Turn on without a VPN")
+        XCTAssert(eventually(30) { (try? self.api("settings") as? [String: Any])?["maxSeeds"] as? Bool == true }, "it isn't on")
+        let now = try XCTUnwrap(try api("settings") as? [String: Any])
+        XCTAssertEqual(now["direct"] as? Bool, false, "it must not ask the router for anything")
+        XCTAssertEqual(now["vpn"] as? Bool, false, "the app has to say whether there is a VPN")
+        seen("More connections. Everyone who shares a torrent can see your internet address.")
+        try until("the torrent goes on", 60) { $0["status"] as? String == "downloading" && ($0["downloadSpeed"] as? Int ?? 0) > 0 }
+        let room = try text(at: "Library/notes.log").components(separatedBy: "room for ").last.flatMap { Int($0.prefix { $0.isNumber }) } ?? 0
+        XCTAssertGreaterThan(room, 1000, "too few connections are possible")
+    }
+
     func testHoldAndDelete() throws {
         try start()
         try slowly()
@@ -330,7 +354,8 @@ final class AppTests: XCTestCase {
     private func press(_ label: String, opens: String, line: UInt = #line) {
         for _ in 0..<3 {
             press(label, line: line)
-            if thing(opens).waitForExistence(timeout: 15) { return }
+            // Looking can take a busy simulator minutes, so it looks once more before tapping again.
+            if thing(opens).waitForExistence(timeout: 15) || thing(opens).exists { return }
         }
         XCTFail("“\(label)” doesn't open anything", line: line)
     }
@@ -375,32 +400,47 @@ final class AppTests: XCTestCase {
         if ask.waitForExistence(timeout: 10) { ask.tap() }
     }
 
-    /// Picks a file in the phone's own picker, which starts where it was used last.
+    /// Picks a file from the app's own folder, in the phone's own picker.
     private func choose(_ name: String) {
         let files = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'choose file'")).firstMatch
         if files.waitForExistence(timeout: 5) { files.tap() }
-        let file = app.cells.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
-        XCTAssert(file.waitForExistence(timeout: 60), "\(name) isn't in the picker")
-        sleep(2)
-        photo("picker")
-        file.tap()
+        find(name, by: ["On My iPhone", "ElectroMagnet"]).tap()
         let open = app.buttons["Open"]
-        if open.waitForExistence(timeout: 5) { open.tap() }
+        if open.waitForExistence(timeout: 5), open.isEnabled { open.tap() }
     }
 
-    /// Goes from the app's own folder to one next to it, and uses that.
+    /// Goes to a folder next to the app's own one, in the phone's own picker, and uses that.
     private func pick(_ name: String) {
+        find(name, by: ["On My iPhone"]).tap()
         let open = app.buttons["Open"]
-        XCTAssert(open.waitForExistence(timeout: 60), "the picker didn't open")
-        sleep(3)
-        photo("picker-first")
-        let folder = app.cells.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
-        if !folder.exists { app.buttons["BackButton"].tap() }
-        XCTAssert(folder.waitForExistence(timeout: 30), "\(name) isn't in the picker")
-        folder.tap()
+        XCTAssert(eventually(60) { open.exists && open.isEnabled }, "the folder can't be used")
         sleep(3)
         photo("picker")
         open.tap()
+    }
+
+    /// Finds something in the picker, wherever that starts: it may show recent files, or the folder used last.
+    private func find(_ name: String, by way: [String]) -> XCUIElement {
+        let cell = { (label: String) -> XCUIElement in
+            let named = NSPredicate(format: "label CONTAINS %@", label)
+            let itself = self.app.cells.matching(named).firstMatch
+            return itself.exists ? itself : self.app.cells.containing(named).firstMatch
+        }
+        let browse = app.buttons["Browse"], back = app.buttons["BackButton"]
+        let end = Date().addingTimeInterval(300)
+        while Date() < end {
+            sleep(3) // folders slide in
+            if cell(name).exists { return cell(name) }
+            if let place = way.reversed().map(cell).first(where: { $0.exists }) {
+                place.tap()
+            } else if browse.exists, !browse.isSelected {
+                browse.tap()
+            } else if back.exists {
+                back.tap()
+            }
+        }
+        XCTFail("\(name) isn't in the picker")
+        return cell(name)
     }
 
     // MARK: - Asking the engine

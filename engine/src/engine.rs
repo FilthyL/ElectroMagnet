@@ -7,7 +7,7 @@ use std::net::SocketAddr;
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::Context;
 use bytes::Buf;
@@ -29,6 +29,8 @@ use tokio::task::AbortHandle;
 use crate::auth::{now, private_folder, read_json, write_private};
 use crate::http::Http;
 use crate::meta::{File, Meta, numbered, single_file};
+use crate::pace::Pace;
+use crate::router::{self, Door};
 use crate::rules::{self, PHONE_REASONS, Rules, TURN};
 use crate::storage::{NO_DEVICE, Picker, Place, Places};
 use crate::text::{Checked, InputError, Magnet, bad, disk_part, display_name, extension, filter_trackers, is_info_hash, parse_magnet};
@@ -42,6 +44,7 @@ const MAX_RATE: f64 = 10.0 * 1024.0 * 1024.0 * 1024.0; // bytes/s; anything abov
 const MIN_RATE: u32 = 16 * 1024; // one block, the least that can be asked for at once
 const MAX_CREATED: u64 = 1 << 40;
 const MAX_PEERS: usize = 200; // for each torrent
+const MORE_PEERS: usize = 400; // with "Max seeds"
 const HISTORY_LENGTH: usize = 90; // seconds of download speed kept for the graph
 const MAP_CELLS: usize = 336; // squares in the piece map on the detail screen
 const MAX_COVER_BYTES: u64 = 4 * 1024 * 1024;
@@ -138,6 +141,7 @@ struct Entry {
     seeded_seconds: u64,
     /// While its files go to another folder: how far that is.
     moving: Option<f64>,
+    pace: Pace,
     run: Option<Run>,
 }
 
@@ -161,6 +165,10 @@ struct State {
     all_paused: bool,
     /// Why the phone's app makes everything wait.
     held: Option<&'static str>,
+    /// Whether a VPN is on, if somebody can tell.
+    vpn: Option<bool>,
+    /// The port the router keeps open for others, if any.
+    door: Option<Door>,
     /// The speed limits in use, to notice when others apply.
     limits: Option<(i64, i64)>,
     total_down: u64,
@@ -279,8 +287,7 @@ impl Entry {
             Some(_) => "downloading",
         };
         let live = ready.as_ref().and_then(|s| s.live.as_ref());
-        let speed = |mbps: f64| (mbps * 1024.0 * 1024.0).round() as u64;
-        let down = live.map_or(0, |l| speed(l.download_speed.mbps));
+        let (down, up) = live.map_or((0, 0), |_| self.pace.speed());
         let checked = ready.as_ref().map_or_else(|| (self.progress * self.length as f64).round() as u64, |s| s.progress_bytes);
         // Pieces only count once they are complete and checked. What has arrived of
         // the next ones is shown too, or big pieces would make it stand still and jump.
@@ -312,12 +319,12 @@ impl Entry {
             "downloaded": done,
             "uploaded": uploaded,
             "downloadSpeed": down,
-            "uploadSpeed": live.map_or(0, |l| speed(l.upload_speed.mbps)),
+            "uploadSpeed": up,
             "peers": seeds + others,
             "seeds": seeds,
             "seedsKnown": known.map(|(s, _)| (s as usize).max(seeds)),
             "leechersKnown": known.map(|(_, l)| (l as usize).max(others)),
-            "eta": (status == "downloading" && down > 0).then(|| self.length.saturating_sub(done).div_ceil(down.max(1)) * 1000),
+            "eta": (status == "downloading" && down > 0).then(|| self.length.saturating_sub(done).div_ceil(self.pace.steady().max(1)) * 1000),
             "ratio": (self.length > 0).then(|| round(uploaded as f64 / self.length as f64)),
             "waitingFor": self.waiting,
             "order": self.order,
@@ -554,6 +561,7 @@ impl Engine {
         if self.with_run(hash, id, |e| if e.rests() { e.run = None; true } else { false }).unwrap_or(true) {
             return Ok(());
         }
+        let most = if self.state.lock().rules.max_seeds { MORE_PEERS } else { MAX_PEERS };
         let wanted = self.with_run(hash, id, |e| (e.folder.clone(), e.copy, e.only.clone(), e.download_limit, e.upload_limit));
         let Some((folder, copy, only, down, up)) = wanted else { return Ok(()) };
         let place = self.place(&folder)?;
@@ -584,6 +592,7 @@ impl Engine {
             trackers: Some(self.meeting_points(&meta.trackers, meta.private)),
             only_files: only.as_ref().map(|only| only.iter().copied().collect()),
             ratelimits: LimitsConfig { download_bps: rate(down), upload_bps: rate(up) },
+            peer_limit: Some(most),
             ..Default::default()
         };
         let handle = match self.session.add_torrent(AddTorrent::from_bytes(meta.bare()), Some(options)).await? {
@@ -1141,6 +1150,7 @@ impl Engine {
             (None, true) => self.config.downloads.to_string_lossy().into_owned(),
         };
         let mut all = json!({
+            "vpn": state.vpn, "portOpen": state.door.as_ref().map(Door::is_open),
             "downloadLimit": state.download_limit, "uploadLimit": state.upload_limit, "downloadDir": folder, "ownFolder": !normal,
             "allPaused": state.all_paused, "totalDown": state.total_down, "totalUp": state.total_up,
         });
@@ -1160,6 +1170,7 @@ impl Engine {
     }
 
     pub fn change_settings(self: &Arc<Self>, input: &Value) -> Value {
+        let mut again = Vec::new();
         {
             let mut state = self.state.lock();
             if let Some(limit) = input.get("downloadLimit") {
@@ -1168,7 +1179,13 @@ impl Engine {
             if let Some(limit) = input.get("uploadLimit") {
                 state.upload_limit = clean(limit);
             }
+            let before = state.rules.max_seeds;
             state.rules.change(input, clean);
+            if state.rules.max_seeds != before {
+                // The number of connections is fixed once a torrent runs.
+                again.extend(state.entries.values().filter(|e| !e.is_done() && e.handle().is_some()).map(|e| e.hash.clone()));
+            }
+            self.answer_the_door(&mut state);
             if let Some(paused) = input.get("allPaused").and_then(Value::as_bool) {
                 state.all_paused = paused;
                 self.now.notify_one();
@@ -1177,7 +1194,32 @@ impl Engine {
             self.limit(&mut state);
             self.arrange(&mut state);
         }
+        if !again.is_empty() {
+            let engine = self.clone();
+            tokio::spawn(async move {
+                for hash in again {
+                    let _ = engine.restart(&hash, true).await;
+                }
+            });
+        }
         self.settings()
+    }
+
+    /// Whoever can tell says whether a VPN is on. Until then no port is opened.
+    pub fn vpn(&self, on: bool) {
+        let mut state = self.state.lock();
+        state.vpn = Some(on);
+        self.answer_the_door(&mut state);
+    }
+
+    /// Opens a port on the router or closes it, whichever is right now.
+    fn answer_the_door(&self, state: &mut State) {
+        let busy = state.entries.values().any(|e| !e.rests() && e.handle().is_some());
+        // Finding the router takes a permission on iPhones that only Apple hands out.
+        let wanted = busy && !cfg!(target_os = "ios") && state.rules.opens_port(state.vpn);
+        if wanted != state.door.is_some() {
+            state.door = self.session.announce_port().filter(|_| wanted).map(|port| Door::open(port, router::EVERYONE));
+        }
     }
 
     // ---------- reading ----------
@@ -1251,7 +1293,7 @@ impl Engine {
         }
         let done = state.entries.values().filter(|e| e.completed.is_some()).max_by_key(|e| e.completed);
         let done = done.map(|e| json!({ "id": e.hash, "name": e.title.as_ref().unwrap_or(&e.name), "at": e.completed }));
-        json!({ "downloading": busy, "speed": speed, "left": left, "arrived": state.total_down, "done": done, "waiting": waiting, "resting": resting, "held": state.held, "allPaused": state.all_paused, "rules": state.rules.to_json() })
+        json!({ "downloading": busy, "speed": speed, "left": left, "arrived": state.total_down, "done": done, "waiting": waiting, "resting": resting, "held": state.held, "vpn": state.vpn, "allPaused": state.all_paused, "rules": state.rules.to_json() })
     }
 
     /// Adds what was sent and received since the last time to the totals.
@@ -1303,6 +1345,8 @@ impl Engine {
         let mut astray = Vec::new();
         {
             let mut state = self.state.lock();
+            state.measure();
+            self.answer_the_door(&mut state);
             let (down, _) = state.speed();
             state.history.push_back(down);
             state.history.pop_front();
@@ -1458,6 +1502,7 @@ impl Engine {
                 running.extend(run.handle.map(|handle| (self.resume_file(&entry.hash, "bitv"), handle)));
             }
             state.changed = true;
+            state.door = None;
         }
         self.save().await;
         for (bits, handle) in running {
@@ -1473,8 +1518,19 @@ impl Engine {
 
 impl State {
     fn speed(&self) -> (u64, u64) {
-        let speeds = self.entries.values().filter(|e| !e.paused).filter_map(|e| e.handle()?.live());
-        speeds.fold((0, 0), |(down, up), live| (down + live.down_speed_estimator().bps(), up + live.up_speed_estimator().bps()))
+        let speeds = self.entries.values().filter(|e| !e.rests()).map(|e| e.pace.speed());
+        speeds.fold((0, 0), |sum, speed| (sum.0 + speed.0, sum.1 + speed.1))
+    }
+
+    fn measure(&mut self) {
+        let now = Instant::now();
+        for entry in self.entries.values_mut() {
+            let counted = entry.handle().filter(|_| !entry.rests()).and_then(|h| h.live()).map(|l| l.stats_snapshot());
+            match counted {
+                Some(counted) => entry.pace.mark(now, counted.fetched_bytes, counted.uploaded_bytes),
+                None => entry.pace.stop(),
+            }
+        }
     }
 
     fn to_json(&self) -> Value {
