@@ -116,6 +116,17 @@ jobs:
             exit 1
           fi
 
+      # Compares the finished app with the newest one people may have on their phones.
+      - name: Check that it installs over the last version
+        if: github.repository == 'FilthyL/ElectroMagnet'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          last=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[] | select(any(.assets[]; .name == "electromagnet.apk"))][0].tag_name')
+          echo "The last version is $last"
+          gh release download "$last" --repo "$GITHUB_REPOSITORY" --pattern electromagnet.apk --output "$RUNNER_TEMP/last.apk"
+          android/check-update.sh "$RUNNER_TEMP/last.apk" "$RUNNER_TEMP/electromagnet.apk"
+
       - name: Remove the signing key
         if: always()
         run: rm -f android/keystore.properties "$RUNNER_TEMP/release.jks"

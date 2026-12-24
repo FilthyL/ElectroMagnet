@@ -1,5 +1,7 @@
 Torrents download on the phone itself, with no computer needed.
 
+**Coming from beta 3 or older?** Uninstall the old app first, just this once. Otherwise Android says "App not installed as package conflicts with an existing package", because those versions were signed with another key. On Android 11 or newer your downloaded files stay, but the list starts empty. From beta 4 on, updates simply install over the old version.
+
 **New in this version**
 
 - The app icon is now the crystal on pure black
@@ -41,7 +43,5 @@ Torrents download on the phone itself, with no computer needed.
 **To install:** download `electromagnet.apk` below on your phone and open it. Android 11 or newer is best.
 
 **Coming from beta 4 or 5?** Just install it over the old version. Your list, your settings and your files stay.
-
-**Coming from beta 3 or older?** Uninstall that first, just this once, because those versions were signed with another key. On Android 11 or newer your downloaded files stay.
 
 ElectroMagnet is open source under the MIT licence.
