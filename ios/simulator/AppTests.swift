@@ -561,7 +561,7 @@ final class AppTests: XCTestCase {
             connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { data, _, isLast, error in
                 if let data { answer += data }
                 if isLast || error != nil {
-                    outcome.set(answer.isEmpty ? .failure(error ?? URLError(.badServerResponse)) : .success(answer))
+                    if answer.isEmpty { outcome.fail(error.map { "\($0)" } ?? "it said nothing") } else { outcome.set(.success(answer)) }
                 } else {
                     receive()
                 }
@@ -569,8 +569,8 @@ final class AppTests: XCTestCase {
         }
         connection.stateUpdateHandler = { state in
             // "Waiting" means refused, and that it would try again later.
-            if case .waiting(let error) = state { outcome.set(.failure(error)) }
-            if case .failed(let error) = state { outcome.set(.failure(error)) }
+            if case .waiting(let error) = state { outcome.fail("\(error)") }
+            if case .failed(let error) = state { outcome.fail("\(error)") }
         }
         connection.start(queue: DispatchQueue(label: "connection"))
         connection.send(content: request, completion: .contentProcessed { _ in })
@@ -591,6 +591,9 @@ final class AppTests: XCTestCase {
                 there.signal()
             }
         }
+
+        /// Only what the error says is kept, because the connection goes on using the error itself.
+        func fail(_ why: String) { set(.failure(URLError(.cannotConnectToHost, userInfo: ["said": why]))) }
 
         func wait(_ seconds: TimeInterval) throws -> Data {
             _ = there.wait(timeout: .now() + seconds)
