@@ -72,7 +72,7 @@ jobs:
           if-no-files-found: error
 
   simulator-app:
-    runs-on: macos-26-intel
+    runs-on: macos-26
     timeout-minutes: 60
     permissions:
       contents: read
@@ -88,7 +88,7 @@ jobs:
       - name: Check the Swift code
         run: |
           platform=$(xcrun --sdk iphonesimulator --show-sdk-platform-path)
-          check=(xcrun --sdk iphonesimulator swiftc -typecheck -target x86_64-apple-ios16.4-simulator)
+          check=(xcrun --sdk iphonesimulator swiftc -typecheck -target arm64-apple-ios16.4-simulator)
           "${check[@]}" -import-objc-header ios/App/engine.h ios/App/*.swift
           "${check[@]}" -D TESTING -Xcc -DTESTING -import-objc-header ios/App/engine.h ios/App/*.swift
           "${check[@]}" -F "$platform/Developer/Library/Frameworks" -I "$platform/Developer/usr/lib" ios/simulator/*.swift ios/App/PhoneRules.swift
@@ -99,13 +99,13 @@ jobs:
             ~/.cargo/registry
             ios/.engine/build-simulator
             ios/.engine/build-test
-          key: simulator-engine-${{ hashFiles('engine/**', 'public/**', 'ios/prepare.sh') }}
-          restore-keys: simulator-engine-
+          key: simulator-engine-arm-${{ hashFiles('engine/**', 'public/**', 'ios/prepare.sh') }}
+          restore-keys: simulator-engine-arm-
       - name: Check the engine's iPhone part
         working-directory: engine
         run: |
-          rustup target add x86_64-apple-ios
-          cargo clippy --locked --lib --target x86_64-apple-ios -- --deny warnings
+          rustup target add aarch64-apple-ios-sim
+          cargo clippy --locked --lib --target aarch64-apple-ios-sim -- --deny warnings
       - name: Build the app for the simulator
         run: |
           ios/simulator/build.sh
@@ -118,15 +118,15 @@ jobs:
 
   phone:
     needs: simulator-app
-    runs-on: macos-26-intel
+    runs-on: macos-26
     timeout-minutes: 75
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
-        tests: [testChosenFolder]
-        start: [app, none]
+        tests: [testChosenFolder testPausingAndRules]
+        start: [app]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
