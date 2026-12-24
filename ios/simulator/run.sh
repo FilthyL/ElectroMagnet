@@ -38,9 +38,19 @@ done
 mkdir -p "$storage/Films"
 xcrun simctl terminate "$phone" com.apple.DocumentsApp || true
 
+# A simulator that has just started is busy with itself for minutes, and too slow to be used.
+sleep 60
+for _ in $(seq 60); do
+  load=$(sysctl -n vm.loadavg | awk '{ print int($2) }')
+  if [ "$load" -lt 4 ]; then break; fi
+  sleep 10
+done
+echo "Ready after $SECONDS seconds, load $(sysctl -n vm.loadavg)"
+
 # try <name of the test>: once, with a newly installed app
 try() {
-  local kind=test log="$results/$1.log" app
+  local kind=test log="$results/$1.log" app began
+  began=$(date +%s)
   if [ "$1" = testSearchAndDownload ]; then kind=simulator; fi
   app="build/$kind/Build/Products/Release-iphonesimulator/ElectroMagnet.app"
   xcrun simctl uninstall "$phone" app.electromagnet || true # there is nothing to remove the first time
@@ -48,7 +58,7 @@ try() {
   rm -f "$results/notes.txt"
   # Whatever starts with TEST_RUNNER_ reaches the test, without that.
   if TEST_RUNNER_RESULTS="$results" TEST_RUNNER_PEER=127.0.0.1:42111 TEST_RUNNER_SHARED="$work" TEST_RUNNER_FILMS="$storage/Films" \
-    TEST_RUNNER_SEARCH="${SEARCH:-haiku}" TEST_RUNNER_DATA="$(xcrun simctl get_app_container "$phone" app.electromagnet data)" \
+    TEST_RUNNER_PICKER_START="${PICKER_START:-}" TEST_RUNNER_SEARCH="${SEARCH:-haiku}" TEST_RUNNER_DATA="$(xcrun simctl get_app_container "$phone" app.electromagnet data)" \
     xcodebuild test-without-building -xctestrun "$(ls "build/$kind/Build/Products"/*.xctestrun)" -destination "id=$phone" \
     -only-testing:"Tests/AppTests/$1" > "$log" 2>&1 && grep -q "$1.*passed" "$log"; then
     echo "Passed: $1"
@@ -60,6 +70,7 @@ try() {
   else
     echo "Failed: $1"
     grep -aiE 'crash|restarting after|exited|fatal error' "$log" | head -5 || true
+    python3 simulator/crashes.py "$began" || true
     grep -E 'error:|    t = ' "$log" | tail -40 || tail -40 "$log"
     cat "$results/notes.txt" 2> /dev/null || true
     return 1

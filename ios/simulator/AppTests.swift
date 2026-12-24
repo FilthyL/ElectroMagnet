@@ -327,6 +327,7 @@ final class AppTests: XCTestCase {
 
     private func start() throws {
         app.launchEnvironment["TEST_PEER"] = settings["PEER"]
+        app.launchEnvironment["TEST_PICKER_START"] = settings["PICKER_START"]
         app.launch()
         seen("Search or add a torrent", 120)
         var problem: Error?
@@ -437,10 +438,12 @@ final class AppTests: XCTestCase {
         }
         let browse = app.buttons["Browse"], back = app.buttons["BackButton"]
         let end = Date().addingTimeInterval(300)
+        var step = 0
         while Date() < end {
             sleep(3) // folders slide in
             if cell(name).exists { return cell(name) }
-            photo("looking-for-\(name)")
+            step += 1
+            photo("looking-for-\(name)-\(step)")
             if let place = way.reversed().first(where: { cell($0).exists }) {
                 note("In the picker: going into \(place)")
                 cell(place).tap()

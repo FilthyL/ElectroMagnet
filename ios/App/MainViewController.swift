@@ -187,6 +187,9 @@ final class MainViewController: UIViewController {
     private func pickFolder() {
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder])
         picker.directoryURL = Engine.downloads
+        #if TESTING
+        if ProcessInfo.processInfo.environment["TEST_PICKER_START"] == "none" { picker.directoryURL = nil }
+        #endif
         picker.delegate = self
         present(picker, animated: true)
     }

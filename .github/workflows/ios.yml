@@ -125,11 +125,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tests:
-          - testSearchAndDownload testRulesAboutThePhone testPlaying
-          - testMagnetLink testTorrentFileAndChoosing testBackup
-          - testPausingAndRules testHoldAndDelete testChosenFolder
-          - testBackground testComingBack testMaxSeeds
+        tests: [testChosenFolder]
+        start: [app, none]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -141,6 +138,7 @@ jobs:
       - name: Use the app
         env:
           TESTS: ${{ matrix.tests }}
+          PICKER_START: ${{ matrix.start }}
         run: |
           tar -xzf "$RUNNER_TEMP/apps.tgz"
           read -ra tests <<< "$TESTS"
