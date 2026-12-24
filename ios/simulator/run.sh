@@ -58,7 +58,7 @@ try() {
   rm -f "$results/notes.txt"
   # Whatever starts with TEST_RUNNER_ reaches the test, without that.
   if TEST_RUNNER_RESULTS="$results" TEST_RUNNER_PEER=127.0.0.1:42111 TEST_RUNNER_SHARED="$work" TEST_RUNNER_FILMS="$storage/Films" \
-    TEST_RUNNER_PICKER_START="${PICKER_START:-}" TEST_RUNNER_SEARCH="${SEARCH:-haiku}" TEST_RUNNER_DATA="$(xcrun simctl get_app_container "$phone" app.electromagnet data)" \
+    TEST_RUNNER_SEARCH="${SEARCH:-haiku}" TEST_RUNNER_DATA="$(xcrun simctl get_app_container "$phone" app.electromagnet data)" \
     xcodebuild test-without-building -xctestrun "$(ls "build/$kind/Build/Products"/*.xctestrun)" -destination "id=$phone" \
     -only-testing:"Tests/AppTests/$1" > "$log" 2>&1 && grep -q "$1.*passed" "$log"; then
     echo "Passed: $1"

@@ -327,7 +327,6 @@ final class AppTests: XCTestCase {
 
     private func start() throws {
         app.launchEnvironment["TEST_PEER"] = settings["PEER"]
-        app.launchEnvironment["TEST_PICKER_START"] = settings["PICKER_START"]
         app.launch()
         seen("Search or add a torrent", 120)
         var problem: Error?

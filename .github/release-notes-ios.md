@@ -1,4 +1,4 @@
-ElectroMagnet for iPhone, now with the same engine and features as the Android beta. Torrents download on the phone itself, with no computer needed.
+ElectroMagnet for iPhone, now with the same engine as the Android app. Torrents download on the phone itself, with no computer needed.
 
 **New since the last iPhone version**
 

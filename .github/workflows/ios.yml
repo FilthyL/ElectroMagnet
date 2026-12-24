@@ -116,6 +116,8 @@ jobs:
           path: ${{ runner.temp }}/apps.tgz
           if-no-files-found: error
 
+  # On ARM Macs, because the Intel ones have no graphics, and without those Apple's own
+  # folder picker crashes. If GitHub has none free, the jobs are cancelled: run those again.
   phone:
     needs: simulator-app
     runs-on: macos-26
@@ -125,8 +127,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tests: [testChosenFolder testPausingAndRules]
-        start: [app]
+        tests:
+          - testSearchAndDownload testRulesAboutThePhone testPlaying
+          - testMagnetLink testTorrentFileAndChoosing testBackup
+          - testPausingAndRules testHoldAndDelete testChosenFolder
+          - testBackground testComingBack testMaxSeeds
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -138,7 +143,6 @@ jobs:
       - name: Use the app
         env:
           TESTS: ${{ matrix.tests }}
-          PICKER_START: ${{ matrix.start }}
         run: |
           tar -xzf "$RUNNER_TEMP/apps.tgz"
           read -ra tests <<< "$TESTS"
